@@ -206,6 +206,15 @@ a.mv-row:hover { outline: 2px solid var(--line); }
 .legs .leg-links { display: inline-flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12.5px; }
 .map-note { font-size: 12px; color: var(--muted); margin: 0; }
 .map-wrap { display: grid; gap: 8px; }
+
+.pack-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; margin-top:18px; }
+.pack-group { border:1px solid var(--rule); border-radius:10px; padding:16px; display:grid; gap:9px; align-content:start; }
+.pack-group h3 { font-size:16px; margin:0 0 4px; }
+.pack-group h3 small { font-size:11px; color:var(--muted); font-weight:400; }
+.pack-group label { display:flex; align-items:flex-start; gap:10px; font-size:14px; line-height:1.45; cursor:pointer; }
+.pack-group input { width:18px; height:18px; margin:1px 0 0; flex:none; accent-color:var(--trip); }
+.pack-group label:has(input:checked) { color:var(--muted); text-decoration:line-through; }
+@media (max-width:700px) { .pack-grid { grid-template-columns:1fr; } }
 </style>
 </head>
 <body>
@@ -219,7 +228,7 @@ a.mv-row:hover { outline: 2px solid var(--line); }
       <span>뽀삿 진료 4일 · 프놈펜 관광 1일</span>
       <span>인천 ↔ 프놈펜 <b>대한항공</b></span>
     </div>
-    <p class="thesis">11/30부터 12/3 오전까지 뽀삿에서 진료하고, 봉사가 끝나면 바로 프놈펜으로 갑니다. 12/4는 프놈펜에서 관광하고, 밤에 테초 공항으로 가서 00:30에 인천으로 출발합니다. (11/13 변경: 시엠립 항공 스케줄 취소로 시엠립·앙코르와트 일정은 빠졌습니다.)</p>
+    <p class="thesis">11/30부터 12/3 오전까지 뽀삿에서 진료하고, 봉사가 끝나면 바로 프놈펜으로 갑니다. 12/4는 프놈펜에서 관광하고, 밤에 테초 공항으로 가서 00:15에 인천으로 출발합니다. (11/13 변경: 시엠립 항공 스케줄 취소로 시엠립·앙코르와트 일정은 빠졌습니다.)</p>
     <div class="legend" aria-label="색 설명">
       <span><i style="background:var(--fly)"></i>비행</span>
       <span><i style="background:var(--city)"></i>진료</span>
@@ -247,31 +256,47 @@ a.mv-row:hover { outline: 2px solid var(--line); }
         <tbody>
           <tr><td class="num">11/30–12/3</td><td>K M Hotel, 뽀삿<span class="sub" style="display:block;color:var(--muted);font-size:12px">같은 주소의 현재 상호는 Pursat Riverside Hotel &amp; Spa (Street 101)</span></td></tr>
           <tr><td class="num">12/3–12/4</td><td>프놈펜 (호텔 이름 미정)<span class="sub" style="display:block;color:var(--muted);font-size:12px">시엠립 Sokha 숙박은 11/13 일정 변경으로 취소</span></td></tr>
-          <tr><td class="num">12/4 밤</td><td>관광 후 테초 공항으로, 00:30 출국</td></tr>
+          <tr><td class="num">12/4 밤</td><td>관광 후 테초 공항으로, 00:15 출국</td></tr>
         </tbody>
       </table>
     </div>
   </section>
 
-  <section class="panel" aria-labelledby="packttl">
-    <h2 id="packttl">챙길 것</h2>
-    <p class="note">체크는 노트에서 합니다. 여긴 짐 쌀 때 빠지기 쉬운 것만 모아 둔 목록입니다.</p>
-    <div class="tablewrap">
-      <table>
-        <thead><tr><th>묶음</th><th>물건</th></tr></thead>
-        <tbody>
-          <tr><td class="num">서류 · 돈</td><td>여권, 항공권(인천 왕복) 오프라인, 달러 소액권, 해외결제 카드</td></tr>
-          <tr><td class="num">기내</td><td>가습마스크, 립밤, 안대 · 귀마개, 얇은 겉옷. 목베개·인공눈물은 있는 것만</td></tr>
-          <tr><td class="num">옷</td><td>여름옷, 왕궁·사원용(어깨·무릎 가리는 옷), 운동화 · 슬리퍼, 모자, 속옷 · 양말</td></tr>
-          <tr><td class="num">건강</td><td>모기기피제, 선크림, 지사제 · 소화제 · 해열제, 밴드, 여분 마스크</td></tr>
-          <tr><td class="num">위생</td><td>세면도구, 손세정제, 물티슈, 빨래 세제 시트, 지퍼백</td></tr>
-          <tr><td class="num">전자기기</td><td>보조배터리(기내 반입), 케이블, 충전기, 멀티 어댑터, eSIM 또는 로밍</td></tr>
-        </tbody>
-      </table>
+  <section class="panel" aria-labelledby="packttl" id="packing">
+    <h2 id="packttl">출발 준비 · 가방에 넣으며 확인</h2>
+    <p class="note">11/28 저녁에 짐을 싸고, 11/29 집을 나서기 전 필수품만 다시 확인하세요. 체크 상태는 이 브라우저에만 저장됩니다. <strong id="pack-progress"></strong></p>
+    <div class="pack-grid">
+      <div class="pack-group"><h3>① 입국 서류 · 돈 <small>기내 가방</small></h3>
+        <label><input type="checkbox" data-pack="passport">여권 원본 · 유효기간 확인</label>
+        <label><input type="checkbox" data-pack="visa">e-Visa 출력본 2부 · PDF 오프라인 저장</label>
+        <label><input type="checkbox" data-pack="arrival">e-Arrival QR · 휴대폰에서 오프라인으로 열기</label>
+        <label><input type="checkbox" data-pack="ticket">왕복 E-ticket · 탑승권 저장</label>
+        <label><input type="checkbox" data-pack="cash">달러 소액권 · 해외결제 카드</label>
+      </div>
+      <div class="pack-group"><h3>② 전자기기 <small>하나씩 실물 확인</small></h3>
+        <label><input type="checkbox" data-pack="phone">휴대폰 · 충전기 · C to C 케이블</label>
+        <label><input type="checkbox" data-pack="adapter">멀티 어댑터</label>
+        <label><input type="checkbox" data-pack="battery">보조배터리 — 위탁 짐이 아닌 기내 가방</label>
+        <label><input type="checkbox" data-pack="esim">eSIM 등록 상태 · 현지 설정 안내 저장</label>
+        <label><input type="checkbox" data-pack="camera">카메라 · 충전기 · 배터리 · 메모리카드</label>
+      </div>
+      <div class="pack-group"><h3>③ 옷 · 건강 <small>위탁 짐</small></h3>
+        <label><input type="checkbox" data-pack="clothes">여름옷 · 속옷 · 양말 · 편한 신발</label>
+        <label><input type="checkbox" data-pack="temple">사원 방문용 어깨·무릎을 가리는 옷</label>
+        <label><input type="checkbox" data-pack="health">모기기피제 · 선크림 · 개인 상비약</label>
+        <label><input type="checkbox" data-pack="wash">세면도구 · 손세정제 · 물티슈 · 지퍼백</label>
+        <label><input type="checkbox" data-pack="flight">기내 가습마스크 · 립밤 · 안대 · 얇은 겉옷</label>
+      </div>
+      <div class="pack-group"><h3>④ 11/29 집에서 나서기 전</h3>
+        <label><input type="checkbox" data-pack="pocket">여권 · 휴대폰 · 지갑 · 집 열쇠를 손으로 확인</label>
+        <label><input type="checkbox" data-pack="offline">탑승권 · e-Arrival QR · e-Visa PDF 오프라인 열기</label>
+        <label><input type="checkbox" data-pack="bag">보조배터리·서류·현금이 기내 가방에 있는지</label>
+        <label><input type="checkbox" data-pack="clock">12:00 집결 · 14:00 인천공항 제2터미널 · 18:50 출발 시각 확인</label>
+      </div>
     </div>
   </section>
 
-  <footer>10/16 확정 일정에 11/13 일정 변경(시엠립 취소, 프놈펜 관광)을 반영. 프놈펜 호텔, 뽀삿 진료 병원, 12/4 관광지는 아직 주소가 없어 지도에 없습니다. 도로 시간은 참고치입니다.</footer>
+  <footer>11/18 E-ticket 시각과 11/13 일정 변경(시엠립 취소, 프놈펜 관광)을 반영. 프놈펜 호텔, 뽀삿 진료 병원, 12/4 관광지는 주소가 없어 지도에 없습니다. 도로 시간은 참고치입니다.</footer>
 </div>
 
 <dialog id="sheet" aria-labelledby="sheet-title">
@@ -307,14 +332,14 @@ const TRIP = {
 
 const DAYS = [
   { id: "d1129", date: "11/29", dow: "일", kind: "fly", tag: "출국", title: "인천 출발 · 프놈펜 도착",
-    sub: "12:00 집결, 18:30 출국(한국 시간). 23:00 테초 공항(현지). 프놈펜 호텔 이름은 아직 없음.",
-    stops: [["12:00", "집결"], ["14:00", "인천공항"], ["18:30", "출국"], ["23:00", "프놈펜 도착"]],
+    sub: "12:00 집결, 18:50 출국(한국 시간). 22:40 테초 공항(현지). 프놈펜 호텔 이름은 아직 없음.",
+    stops: [["12:00", "집결"], ["14:00", "인천공항"], ["18:50", "출국"], ["22:40", "프놈펜 도착"]],
     eve: { lbl: "밤", what: "호텔 이동", where: "이름 미정" },
     timeline: [
       ["12:00", "집결", "병원 출발. 주소는 이 페이지에 없음."],
       ["14:00", "인천공항", "대한항공 국제선은 보통 제2터미널. 당일 터미널을 다시 확인.", true],
-      ["18:30", "인천 출발", "한국 시간. 캄보디아는 한국보다 2시간 느림."],
-      ["23:00", "테초 공항 도착", "현지 시간. 시내에서 남쪽으로 약 20km. 2025년 9월부터 프놈펜 관문은 테초 국제공항.", true],
+      ["18:50", "인천 출발", "한국 시간. 캄보디아는 한국보다 2시간 느림."],
+      ["22:40", "테초 공항 도착", "현지 시간. 시내에서 남쪽으로 약 20km. 2025년 9월부터 프놈펜 관문은 테초 국제공항.", true],
       ["밤", "호텔 이동", "일정에는 도착 후 호텔로 간다고만 되어 있음."]
     ],
     tips: ["여권과 항공권(인천 왕복)은 오프라인으로.", "보조배터리는 기내 반입."],
@@ -330,7 +355,7 @@ const DAYS = [
       ["오후", "진료·수술", "병원 주소는 일정에 없음. 지도 핀은 숙소.", true],
       ["밤", "숙소", ""]
     ],
-    tips: ["진료 복장은 아직 확인 중.", "모기기피제."],
+    tips: ["행정지원 예정. 별도 진료 복장은 필요 없음.", "모기기피제."],
     links: [] },
 
   { id: "d1201", date: "12/1", dow: "화", kind: "city", tag: "진료", title: "뽀삿 진료",
@@ -370,24 +395,24 @@ const DAYS = [
     links: [] },
 
   { id: "d1204", date: "12/4", dow: "금", kind: "trip", tag: "프놈펜", title: "프놈펜 관광 · 밤 비행",
-    sub: "프놈펜 관광. 어디를 보는지는 미정. 밤에 테초 공항으로, 00:30 출국.",
+    sub: "프놈펜 관광. 어디를 보는지는 미정. 밤에 테초 공항으로, 00:15 출국.",
     stops: [["낮", "프놈펜 관광"], ["밤", "테초 공항"]],
-    eve: { lbl: "밤", what: "테초 공항에서 대기", where: "00:30 출국" },
+    eve: { lbl: "밤", what: "테초 공항에서 대기", where: "00:15 출국" },
     timeline: [
       ["낮", "프놈펜 관광", "관광지와 시간은 아직 공지 없음. 왕궁·사원은 어깨와 무릎을 가려야 들어가는 곳이 많음.", true],
       ["저녁", "호텔 체크아웃", "시간 미정."],
-      ["밤", "테초 공항", "시내에서 남쪽으로 약 20km. 00:30 국제선까지 공항에서 대기.", true]
+      ["밤", "테초 공항", "시내에서 남쪽으로 약 20km. 00:15 국제선까지 공항에서 대기.", true]
     ],
     tips: ["기내 가방에 여권과 인천행 티켓.", "위탁 짐을 프놈펜 호텔에 두고 나오지 않기.", "시엠립→프놈펜 국내선(21:05)은 취소됨."],
     links: [["테초 국제공항", "https://www.google.com/maps/search/?api=1&query=Techo%20International%20Airport"]] },
 
   { id: "d1205", date: "12/5", dow: "토", kind: "fly", tag: "귀국", title: "인천 도착",
-    sub: "00:30 프놈펜 출발(현지) → 07:00 인천(한국 시간).",
-    stops: [["00:30", "프놈펜 출발"], ["07:00", "인천 도착"]],
-    eve: { lbl: "아침", what: "인천 도착", where: "07:00" },
+    sub: "00:15 프놈펜 출발(현지) → 07:40 인천(한국 시간).",
+    stops: [["00:15", "프놈펜 출발"], ["07:40", "인천 도착"]],
+    eve: { lbl: "아침", what: "인천 도착", where: "07:40" },
     timeline: [
-      ["00:30", "테초 출발", "현지 자정. 한국 시각으로는 02:30. 12/4 밤에 이미 공항에서 대기.", true],
-      ["07:00", "인천 도착", "한국 시간.", true],
+      ["00:15", "테초 출발", "현지 자정. 한국 시각으로는 02:15. 12/4 밤에 이미 공항에서 대기.", true],
+      ["07:40", "인천 도착", "한국 시간.", true],
       ["아침", "귀가", ""]
     ],
     tips: [],
@@ -401,8 +426,8 @@ const PLACES = {
   km:     { name: "숙소 · K M Hotel (뽀삿)", q: "Pursat Riverside Hotel & Spa, Pursat", ll: [12.535613, 103.920562], region: "kh" }
 };
 const LEG_INFO = {
-  "icn>kti": "비행 약 6시간 · 한국 18:30 출발 → 현지 23:00 도착",
-  "kti>icn": "00:30 현지 출발 → 07:00 인천 (한국 시간)"
+  "icn>kti": "비행 약 6시간 · 한국 18:50 출발 → 현지 22:40 도착",
+  "kti>icn": "00:15 현지 출발 → 07:40 인천 (한국 시간)"
 };
 const LEG_DETAIL = {
   "icn>kti": { rec: "비행기", modes: [], note: "일정표 시각. 편명은 이 페이지에 없음." },
@@ -656,6 +681,22 @@ chipsEl.addEventListener("click", e => { const b = e.target.closest("button"); i
 showAll();
 
 openFromHash();
+
+const packChecks = [...document.querySelectorAll('[data-pack]')];
+const packStorageKey = 'cambodia-2026-packing-v1';
+let packSaved = {};
+try { packSaved = JSON.parse(localStorage.getItem(packStorageKey) || '{}'); } catch (_) {}
+const packProgress = document.getElementById('pack-progress');
+function refreshPack() { packProgress.textContent = `${packChecks.filter(c => c.checked).length}/${packChecks.length} 확인`; }
+packChecks.forEach(c => {
+  c.checked = Boolean(packSaved[c.dataset.pack]);
+  c.addEventListener('change', () => {
+    packSaved[c.dataset.pack] = c.checked;
+    try { localStorage.setItem(packStorageKey, JSON.stringify(packSaved)); } catch (_) {}
+    refreshPack();
+  });
+});
+refreshPack();
 </script>
 </body>
 </html>
