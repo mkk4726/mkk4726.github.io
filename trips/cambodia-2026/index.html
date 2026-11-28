@@ -234,7 +234,7 @@ a.mv-row:hover { outline: 2px solid var(--line); }
       <span><i style="background:var(--city)"></i>진료</span>
       <span><i style="background:var(--trip)"></i>이동·관광</span>
     </div>
-    <div class="hint">날짜 칸을 누르면 그날 시간표가 열려요.</div>
+    <div class="hint">날짜 칸을 누르면 그날 시간표가 열려요. 11/29는 군자역 → 비앤빛안과(강남역 9번 출구) → 인천공항 순서입니다.</div>
   </header>
 
   <div id="weeks" style="display:grid;gap:36px"></div>
@@ -291,7 +291,7 @@ a.mv-row:hover { outline: 2px solid var(--line); }
         <label><input type="checkbox" data-pack="pocket">여권 · 휴대폰 · 지갑 · 집 열쇠를 손으로 확인</label>
         <label><input type="checkbox" data-pack="offline">탑승권 · e-Arrival QR · e-Visa PDF 오프라인 열기</label>
         <label><input type="checkbox" data-pack="bag">보조배터리·서류·현금이 기내 가방에 있는지</label>
-        <label><input type="checkbox" data-pack="clock">12:00 집결 · 14:00 인천공항 제2터미널 · 18:50 출발 시각 확인</label>
+        <label><input type="checkbox" data-pack="clock">12:00 비앤빛안과(GT타워 B2층) 집결 · 14:00 인천공항 제2터미널 · 18:50 출발 시각 확인</label>
       </div>
     </div>
   </section>
@@ -332,18 +332,19 @@ const TRIP = {
 
 const DAYS = [
   { id: "d1129", date: "11/29", dow: "일", kind: "fly", tag: "출국", title: "인천 출발 · 프놈펜 도착",
-    sub: "12:00 집결, 18:50 출국(한국 시간). 22:40 테초 공항(현지). 프놈펜 호텔 이름은 아직 없음.",
-    stops: [["12:00", "집결"], ["14:00", "인천공항"], ["18:50", "출국"], ["22:40", "프놈펜 도착"]],
+    sub: "군자역 출발 → 12:00 비앤빛안과 집결 → 18:50 출국(한국 시간). 22:40 테초 공항(현지). 프놈펜 호텔 이름은 아직 없음.",
+    stops: [["출발", "군자역"], ["12:00", "비앤빛안과 집결"], ["14:00", "인천공항"], ["18:50", "출국"], ["22:40", "프놈펜 도착"]],
     eve: { lbl: "밤", what: "호텔 이동", where: "이름 미정" },
     timeline: [
-      ["12:00", "집결", "병원 출발. 주소는 이 페이지에 없음."],
+      ["출발", "군자역", "군자역에서 강남역으로 이동. 실제 출발 시각과 교통편은 당일 확인."],
+      ["12:00", "비앤빛안과 집결", "서울 서초구 서초대로 411 GT타워 B2층. 강남역 9번 출구 앞. 여기서 팀과 만나 공항으로 이동.", true],
       ["14:00", "인천공항", "대한항공 국제선은 보통 제2터미널. 당일 터미널을 다시 확인.", true],
       ["18:50", "인천 출발", "한국 시간. 캄보디아는 한국보다 2시간 느림."],
       ["22:40", "테초 공항 도착", "현지 시간. 시내에서 남쪽으로 약 20km. 2025년 9월부터 프놈펜 관문은 테초 국제공항.", true],
       ["밤", "호텔 이동", "일정에는 도착 후 호텔로 간다고만 되어 있음."]
     ],
     tips: ["여권과 항공권(인천 왕복)은 오프라인으로.", "보조배터리는 기내 반입."],
-    links: [["테초 국제공항", "https://phnompenhairport.com/airport-information/"]] },
+    links: [["비앤빛안과 오시는 길", "https://www.bnviit.com/m/bnviit/hours-and-location"], ["테초 국제공항", "https://phnompenhairport.com/airport-information/"]] },
 
   { id: "d1130", date: "11/30", dow: "월", kind: "city", tag: "진료", title: "뽀삿으로 이동 · 진료",
     sub: "8–9시 프놈펜 출발, 12시 뽀삿. 오후 진료·수술. 병원 주소는 아직 없음.",
@@ -421,6 +422,8 @@ const DAYS = [
 
 // 좌표 2026-11-11. 숙소·인천 T2는 OpenStreetMap. 테초는 공항 공식 좌표. 시엠립 핀은 11/13 일정 변경으로 뺐다.
 const PLACES = {
+  gunja:  { name: "군자역", q: "군자역", region: "seoul" },
+  bnviit: { name: "비앤빛안과 GT타워 B2층", q: "비앤빛안과 서울 서초구 서초대로 411", region: "seoul" },
   icn:    { name: "인천공항 제2여객터미널", q: "Incheon International Airport Terminal 2", ll: [37.468044, 126.434865], region: "seoul" },
   kti:    { name: "테초 국제공항", q: "Techo International Airport", ll: [11.362917, 104.916611], region: "kh" },
   km:     { name: "숙소 · K M Hotel (뽀삿)", q: "Pursat Riverside Hotel & Spa, Pursat", ll: [12.535613, 103.920562], region: "kh" }
@@ -434,7 +437,7 @@ const LEG_DETAIL = {
   "kti>icn": { rec: "비행기", modes: [], note: "12/4 밤 프놈펜 관광 뒤 테초로 가서 기다린 뒤 탑승." }
 };
 const STOP_PLACES = {
-  d1129: { "인천공항": ["icn"], "인천 출발": ["icn"], "테초 공항 도착": ["kti"] },
+  d1129: { "군자역": ["gunja"], "비앤빛안과 집결": ["bnviit"], "인천공항": ["icn"], "인천 출발": ["icn"], "테초 공항 도착": ["kti"] },
   d1130: { "뽀삿 도착": ["km"], "숙소": ["km"] },
   d1201: { "숙소": ["km"] },
   d1202: { "숙소": ["km"] },
