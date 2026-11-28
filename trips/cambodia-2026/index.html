@@ -266,32 +266,58 @@ a.mv-row:hover { outline: 2px solid var(--line); }
     <h2 id="packttl">출발 준비 · 가방에 넣으며 확인</h2>
     <p class="note">11/28 저녁에 짐을 싸고, 11/29 집을 나서기 전 필수품만 다시 확인하세요. 체크 상태는 이 브라우저에만 저장됩니다. <strong id="pack-progress"></strong></p>
     <div class="pack-grid">
-      <div class="pack-group"><h3>① 입국 서류 · 돈 <small>기내 가방</small></h3>
+      <div class="pack-group"><h3>① 서류 · 돈 <small>기내 가방</small></h3>
         <label><input type="checkbox" data-pack="passport">여권 원본 · 유효기간 확인</label>
-        <label><input type="checkbox" data-pack="visa">e-Visa 출력본 2부 · PDF 오프라인 저장</label>
-        <label><input type="checkbox" data-pack="arrival">e-Arrival QR · 휴대폰에서 오프라인으로 열기</label>
-        <label><input type="checkbox" data-pack="ticket">왕복 E-ticket · 탑승권 저장</label>
-        <label><input type="checkbox" data-pack="cash">달러 소액권 · 해외결제 카드</label>
+        <label><input type="checkbox" data-pack="visa_print">e-Visa 출력본 2부: 입국·출국용</label>
+        <label><input type="checkbox" data-pack="visa_pdf">e-Visa PDF를 휴대폰에 오프라인 저장</label>
+        <label><input type="checkbox" data-pack="arrival">e-Arrival QR을 휴대폰에서 오프라인으로 열기</label>
+        <label><input type="checkbox" data-pack="ticket">왕복 E-ticket과 출국 탑승권 저장</label>
+        <label><input type="checkbox" data-pack="cash">달러 소액권: 실제 지폐가 있는지 확인</label>
+        <label><input type="checkbox" data-pack="card">해외결제 카드 1장 · 지갑</label>
+        <label><input type="checkbox" data-pack="passport_copy">여권 사본 또는 사진 저장</label>
       </div>
-      <div class="pack-group"><h3>② 전자기기 <small>하나씩 실물 확인</small></h3>
-        <label><input type="checkbox" data-pack="phone">휴대폰 · 충전기 · C to C 케이블</label>
+      <div class="pack-group"><h3>② 전자기기 <small>충전 구성품까지</small></h3>
+        <label><input type="checkbox" data-pack="phone">휴대폰</label>
+        <label><input type="checkbox" data-pack="charger">휴대폰 충전기</label>
+        <label><input type="checkbox" data-pack="cable">C to C 케이블</label>
         <label><input type="checkbox" data-pack="adapter">멀티 어댑터</label>
-        <label><input type="checkbox" data-pack="battery">보조배터리 — 위탁 짐이 아닌 기내 가방</label>
+        <label><input type="checkbox" data-pack="battery">보조배터리 — 기내 가방에 넣기</label>
         <label><input type="checkbox" data-pack="esim">eSIM 등록 상태 · 현지 설정 안내 저장</label>
-        <label><input type="checkbox" data-pack="camera">카메라 · 충전기 · 배터리 · 메모리카드</label>
+        <label><input type="checkbox" data-pack="camera">회사 카메라 본체</label>
+        <label><input type="checkbox" data-pack="camera_charger">카메라 충전기 · 배터리 · 메모리카드</label>
       </div>
-      <div class="pack-group"><h3>③ 옷 · 건강 <small>위탁 짐</small></h3>
-        <label><input type="checkbox" data-pack="clothes">여름옷 · 속옷 · 양말 · 편한 신발</label>
-        <label><input type="checkbox" data-pack="temple">사원 방문용 어깨·무릎을 가리는 옷</label>
-        <label><input type="checkbox" data-pack="health">모기기피제 · 선크림 · 개인 상비약</label>
-        <label><input type="checkbox" data-pack="wash">세면도구 · 손세정제 · 물티슈 · 지퍼백</label>
-        <label><input type="checkbox" data-pack="flight">기내 가습마스크 · 립밤 · 안대 · 얇은 겉옷</label>
+      <div class="pack-group"><h3>③ 옷 · 신발 <small>여행 기간만큼 + 여분</small></h3>
+        <label><input type="checkbox" data-pack="shirts">반팔 등 여름 상의</label>
+        <label><input type="checkbox" data-pack="pants">얇은 바지 · 프놈펜 사원용 긴바지</label>
+        <label><input type="checkbox" data-pack="underwear">속옷 · 여분 속옷</label>
+        <label><input type="checkbox" data-pack="socks">양말 · 여분 양말</label>
+        <label><input type="checkbox" data-pack="shoes">편한 운동화 · 슬리퍼</label>
+        <label><input type="checkbox" data-pack="outer">비행기·실내 에어컨용 얇은 겉옷</label>
+        <label><input type="checkbox" data-pack="hat">모자 · 선글라스</label>
       </div>
-      <div class="pack-group"><h3>④ 11/29 집에서 나서기 전</h3>
+      <div class="pack-group"><h3>④ 건강 · 세면 <small>위탁 짐 중심</small></h3>
+        <label><input type="checkbox" data-pack="repellent">모기기피제</label>
+        <label><input type="checkbox" data-pack="sunscreen">선크림</label>
+        <label><input type="checkbox" data-pack="medicine">개인 상비약: 지사제 · 소화제 · 멀미약 등 필요한 것</label>
+        <label><input type="checkbox" data-pack="bandage">밴드 · 상처연고</label>
+        <label><input type="checkbox" data-pack="mask">여분 마스크</label>
+        <label><input type="checkbox" data-pack="toothbrush">칫솔 · 치약</label>
+        <label><input type="checkbox" data-pack="wash">세면도구 · 면도기 · 빗</label>
+        <label><input type="checkbox" data-pack="sanitizer">손세정제 · 물티슈 · 휴지</label>
+        <label><input type="checkbox" data-pack="zipbag">지퍼백 · 액체류 포장</label>
+      </div>
+      <div class="pack-group"><h3>⑤ 기내에서 바로 쓸 것 <small>작은 가방</small></h3>
+        <label><input type="checkbox" data-pack="flight_mask">가습마스크</label>
+        <label><input type="checkbox" data-pack="lip">립밤</label>
+        <label><input type="checkbox" data-pack="eyemask">안대</label>
+        <label><input type="checkbox" data-pack="earplug">귀마개가 있으면</label>
+        <label><input type="checkbox" data-pack="flight_outer">얇은 겉옷을 꺼내기 쉬운 곳에</label>
+      </div>
+      <div class="pack-group"><h3>⑥ 11/29 나서기 전 <small>마지막 점검</small></h3>
         <label><input type="checkbox" data-pack="pocket">여권 · 휴대폰 · 지갑 · 집 열쇠를 손으로 확인</label>
         <label><input type="checkbox" data-pack="offline">탑승권 · e-Arrival QR · e-Visa PDF 오프라인 열기</label>
-        <label><input type="checkbox" data-pack="bag">보조배터리·서류·현금이 기내 가방에 있는지</label>
-        <label><input type="checkbox" data-pack="clock">12:00 비앤빛안과(GT타워 B2층) 집결 · 14:00 인천공항 제2터미널 · 18:50 출발 시각 확인</label>
+        <label><input type="checkbox" data-pack="bag">서류 · 현금 · 보조배터리가 기내 가방에 있는지</label>
+        <label><input type="checkbox" data-pack="clock">12:00 비앤빛안과 집결 · 14:00 인천공항 T2 · 18:50 출발 시각 확인</label>
       </div>
     </div>
   </section>
