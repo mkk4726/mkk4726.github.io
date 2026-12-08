@@ -261,7 +261,7 @@ a.mv-row:hover { outline: 2px solid var(--line); }
           <tr><td class="num">12/15 화</td><td>자연사 박물관 → V&amp;A</td><td>하이드파크 윈터 원더랜드</td></tr>
           <tr><td class="num">12/16 수</td><td>대영박물관 → 코벤트 가든</td><td>라이언 킹 19:30 · Lyceum</td></tr>
           <tr><td class="num">12/17 목</td><td>킹스크로스 9¾ → 운하 → 캠든 → 프림로즈 힐</td><td>캠든 펍 공연 한 곳</td></tr>
-          <tr><td class="num">12/18 금</td><td>템스 강변: 테이트 모던 → 보로 마켓 → 윈터 마켓</td><td>100 Club · The Rifles</td></tr>
+          <tr><td class="num">12/18 금</td><td>템스 강변: 테이트 모던 → 보로 마켓 → 윈터 마켓</td><td>Dublin Castle · Fuzzmas</td></tr>
           <tr><td class="num">12/19 토</td><td>버윅 스트리트 → 덴마크 스트리트 → 조명 산책</td><td>Lexington · 글램 록 파티</td></tr>
           <tr><td class="num">12/20 일</td><td>꽃시장 → 브릭 레인 → 레든홀 → Horizon 22 → 세인트 폴 저녁 기도</td><td>Nightjar · 재즈</td></tr>
           <tr><td class="num">12/21 월</td><td>짧은 산책</td><td>히드로 터미널 4 · 17:40</td></tr>
@@ -405,10 +405,10 @@ const DAYS = [
     tips: ["운하 길은 낮에만. 자전거가 빠르니 벽 쪽으로.", "캠든 하이 스트리트는 폰 날치기 주의.", "저녁은 한 곳만."],
     links: [["킹스크로스→캠든 걷기", "https://waterways.org.uk/waterways/using-the-waterways/activities/kings-cross-to-camden-walk"], ["Dublin Castle", "https://www.thedublincastle.com/"]] },
 
-  { id: "d1218", date: "12/18", dow: "금", kind: "show", tag: "100 Club", title: "템스 강변 한 바퀴와 100 Club",
-    sub: "낮은 다 걸어서 강변 한 바퀴. 숙소에서 석식 후 저녁은 100 Club.",
+  { id: "d1218", date: "12/18", dow: "금", kind: "show", tag: "Dublin Castle", title: "템스 강변 한 바퀴와 Dublin Castle",
+    sub: "낮은 다 걸어서 강변 한 바퀴. 숙소에서 석식 후 저녁은 캠든 Dublin Castle.",
     stops: [["11:00", "테이트 모던"], ["13:40", "보로 마켓"], ["15:45", "윈터 마켓"]],
-    eve: { lbl: "19:30", what: "100 Club", where: "The Rifles 크리스마스 공연", show: true },
+    eve: { lbl: "19:15", what: "Dublin Castle", where: "Fuzzmas · AKA The Syndicate 외", show: true },
     timeline: [
       ["08:30", "민박 조식", ""],
       ["10:00", "웨스트민스터 다리", "숙소에서 걸어서 15분. 다리 위 컵 게임(야바위)은 구경하지 않기."],
@@ -418,11 +418,11 @@ const DAYS = [
       ["13:40", "보로 마켓", "늦은 점심. 노점 하나 + 밀딜. 금 10:00~17:00. 가는 길에 셰익스피어 글로브 외관.", true],
       ["15:45", "사우스뱅크 윈터 마켓", "해 질 녘 강변 크리스마스 오두막. 구경 무료.", true],
       ["17:00", "숙소 석식", "웨스트민스터 다리를 건너 돌아와 쉬고 석식."],
-      ["19:30", "100 Club", "100 Oxford Street. The Rifles 크리스마스 공연. 18:50쯤 숙소 출발.", true],
-      ["밤", "숙소 귀가", "금요일 지하철 심야 운행이 있는지 그날 확인. 아니면 야간 버스."]
+      ["19:15", "Dublin Castle", "캠든 파크웨이의 펍 공연장. Fuzzmas(AKA The Syndicate · Natural Right · DJ Fuzz, 투톤·스카). 18:50 숙소 출발, 빅토리아선 → Warren Street → 노던선 Camden Town, 30~35분. 표는 현장에서.", true],
+      ["밤", "숙소 귀가", "금요일이라 노던선·빅토리아선 나이트 튜브로 같은 길. 그날 TfL 확인. 아니면 야간 버스."]
     ],
     tips: ["낮은 다 걸어서. 편한 신발.", "보로 마켓·윈터 마켓은 붐빔. 가방은 앞으로."],
-    links: [["테이트 모던", "https://www.tate.org.uk/visit/tate-modern"], ["보로 마켓", "https://boroughmarket.org.uk/"], ["100 Club", "https://www.the100club.co.uk/"]] },
+    links: [["테이트 모던", "https://www.tate.org.uk/visit/tate-modern"], ["보로 마켓", "https://boroughmarket.org.uk/"], ["Dublin Castle", "https://thedublincastle.com/"]] },
 
   { id: "d1219", date: "12/19", dow: "토", kind: "show", tag: "기타 · 음악", title: "레코드숍, 기타숍, 크리스마스 조명",
     sub: "소호와 덴마크 스트리트를 걷고, 조명 산책 뒤 숙소 석식, 저녁은 글램 록 크리스마스 파티.",
@@ -539,7 +539,7 @@ const STOP_PLACES = {
   d1215: { "자연사 박물관": ["nhm"], "빅토리아 앤 앨버트 박물관": ["vam"], "하이드파크 윈터 원더랜드": ["ww"] },
   d1216: { "대영박물관": ["britishmuseum"], "코벤트 가든": ["coventgarden"], "극장 도착": ["lyceum"], "라이언 킹": ["lyceum"] },
   d1217: { "킹스크로스 9¾": ["kingsx"], "코울 드롭스 야드": ["coal"], "캠든 마켓": ["camden"], "프림로즈 힐": ["primrose"], "캠든 펍 공연": ["dublin"] },
-  d1218: { "웨스트민스터 다리": ["westbridge"], "테이트 모던": ["tatemodern"], "밀레니엄 브리지": ["millennium"], "보로 마켓": ["borough"], "사우스뱅크 윈터 마켓": ["southbank"], "숙소 석식": ["stay"], "100 Club": ["club100"] },
+  d1218: { "웨스트민스터 다리": ["westbridge"], "테이트 모던": ["tatemodern"], "밀레니엄 브리지": ["millennium"], "보로 마켓": ["borough"], "사우스뱅크 윈터 마켓": ["southbank"], "숙소 석식": ["stay"], "Dublin Castle": ["dublin"] },
   d1219: { "버윅 스트리트": ["berwick"], "House of MinaLima": ["minalima"], "차이나타운 점심": ["ldnchinatown"], "덴마크 스트리트": ["denmark"], "크리스마스 조명 산책": ["regentst", "carnaby"], "숙소 석식": ["stay"], "Lexington": ["lexington"] },
   d1220: { "콜럼비아 로드 꽃시장": ["columbia"], "브릭 레인 · Beigel Bake": ["beigel"], "올드 스피탈필즈 마켓": ["spitalfields"], "레든홀 마켓": ["leaden"], "타워 브리지": ["towerbridge"], "Horizon 22": ["horizon22"], "세인트 폴 저녁 기도": ["stpauls"], "숙소 석식 · 짐 싸기": ["stay"], "Nightjar": ["nightjar"] },
   d1221: { "웨스트민스터 사원 또는 산책": ["westabbey"], "숙소 출발": ["stay"], "히드로 터미널 4": ["lhr4"], "인천공항 제2터미널 도착": ["icn"] }
