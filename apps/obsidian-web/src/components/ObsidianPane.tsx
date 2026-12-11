@@ -1,12 +1,22 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Bold,
+  CheckSquare,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Clock,
   FilePlus2,
+  Hash,
+  Link2,
   Loader2,
+  Quote,
+  Redo2,
   RefreshCw,
+  Save,
   Star,
+  Undo2,
 } from 'lucide-react';
 import type { CachedNote, WorkspaceTab } from '../types';
 import { useVault } from '../hooks/useVault';
@@ -15,7 +25,7 @@ import {
   removeFrontmatterProperty,
   setFrontmatterProperty,
 } from '../lib/frontmatter';
-import { formatDateISO, getKoreanWeekday, shiftDateISO } from '../lib/dates';
+import { formatDateISO, formatTimeHHMM, getKoreanWeekday, shiftDateISO } from '../lib/dates';
 import { resolveVaultTarget } from '../lib/wikilink';
 import { PropertiesEditor } from './PropertiesEditor';
 import { ObsidianEditor, type ObsidianEditorHandle } from './ObsidianEditor';
@@ -25,11 +35,13 @@ import { BaseView } from './BaseView';
 interface ObsidianPaneProps {
   tab: WorkspaceTab;
   keyboardOpen?: boolean;
+  onEditorFocusChange?: (focused: boolean) => void;
 }
 
 export const ObsidianPane: React.FC<ObsidianPaneProps> = ({
   tab,
   keyboardOpen = false,
+  onEditorFocusChange,
 }) => {
   const {
     config,
@@ -59,6 +71,15 @@ export const ObsidianPane: React.FC<ObsidianPaneProps> = ({
   const [draft, setDraft] = useState('');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [editorFocused, setEditorFocused] = useState(false);
+
+  const handleEditorFocus = useCallback(
+    (focused: boolean) => {
+      setEditorFocused(focused);
+      onEditorFocusChange?.(focused);
+    },
+    [onEditorFocusChange],
+  );
 
   const editorRef = useRef<ObsidianEditorHandle | null>(null);
   const draftRef = useRef(draft);
@@ -260,12 +281,20 @@ export const ObsidianPane: React.FC<ObsidianPaneProps> = ({
     if (autoSaveTimerRef.current) {
       window.clearTimeout(autoSaveTimerRef.current);
     }
-    if (!note && !draft.trim()) return;
-    loadedContentRef.current = draft;
-    const saved = await saveNote(tab.path, draft);
+    const flushed = editorRef.current?.flushPendingChange();
+    const latestDraft =
+      flushed !== null && flushed !== undefined
+        ? tab.viewMode === 'live' && !isBaseFile
+          ? `${rawFrontmatterSlice}${flushed}`
+          : flushed
+        : draftRef.current;
+    if (!note && !latestDraft.trim()) return;
+    loadedContentRef.current = latestDraft;
+    setDraft(latestDraft);
+    const saved = await saveNote(tab.path, latestDraft);
     setNote(saved);
     pushToast('저장했습니다.', 'success');
-  }, [draft, note, pushToast, saveNote, tab.path]);
+  }, [isBaseFile, note, pushToast, rawFrontmatterSlice, saveNote, tab.path, tab.viewMode]);
 
   const handleBodyChange = useCallback(
     (nextBody: string) => {
@@ -361,23 +390,45 @@ export const ObsidianPane: React.FC<ObsidianPaneProps> = ({
   const title = fileName.replace(/\.(md|base)$/i, '');
   const folderTrail = pathParts.slice(0, -1).join(' / ');
 
+  const showDockedEditorBar =
+    !loading &&
+    note !== null &&
+    tab.viewMode !== 'read' &&
+    (!isBaseFile || tab.viewMode === 'source') &&
+    editorFocused;
+
+  const keepFocusAndRun = (action: () => void) => ({
+    onPointerDown: (e: React.PointerEvent) => {
+      e.preventDefault();
+      action();
+    },
+    onMouseDown: (e: React.MouseEvent) => {
+      e.preventDefault();
+    },
+  });
+
   return (
-    <div
-      id={`pane-scroll-${tab.id}`}
-      className="flex-1 overflow-x-hidden overflow-y-auto overscroll-y-contain px-4 py-3.5"
-    >
-      <div className="mx-auto w-full min-w-0 max-w-full">
-        {/* Compact folder breadcrumb + note quick actions */}
-        <div className="mb-1 flex items-center justify-between gap-2">
-          <div className="min-w-0 truncate text-[11px] text-[var(--muted)]">
-            {folderTrail || '/'}
-          </div>
-          <div className="flex shrink-0 items-center gap-1">
-            {dirty && (
-              <span className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent)]">
-                편집 중
-              </span>
-            )}
+    <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
+      <div
+        id={`pane-scroll-${tab.id}`}
+        className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-y-contain scroll-pt-14 scroll-pb-24 px-4 py-3.5"
+      >
+        <div className="mx-auto w-full min-w-0 max-w-full">
+          {/* Compact folder breadcrumb + note quick actions */}
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <div className="min-w-0 truncate text-[11px] text-[var(--muted)]">
+              {folderTrail || '/'}
+            </div>
+            <div className="flex shrink-0 items-center gap-1">
+              {dirty && (
+                <button
+                  type="button"
+                  onClick={() => void handleSaveNow()}
+                  className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent)] active:opacity-80"
+                >
+                  편집 중 · 저장
+                </button>
+              )}
             <button
               type="button"
               onClick={() => void togglePin(tab.path)}
@@ -549,13 +600,126 @@ export const ObsidianPane: React.FC<ObsidianPaneProps> = ({
                 }
                 onSave={handleSaveNow}
                 onWikilinkClick={handleWikilinkClick}
-                dirty={dirty}
+                onFocusChange={handleEditorFocus}
                 treeEntries={treeEntries}
               />
             )}
           </>
         )}
+        </div>
       </div>
+
+      {/* Fixed Bottom Formatting Dock — OUTSIDE the scroll container so it NEVER jumps or hides the caret */}
+      {showDockedEditorBar && (
+        <div
+          onTouchStart={(e) => e.stopPropagation()}
+          className="flex h-12 shrink-0 items-center justify-between gap-1 border-t border-[var(--border)] bg-[var(--surface)] px-2 pb-[env(safe-area-inset-bottom)]"
+        >
+          <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto overscroll-x-contain">
+            <button
+              type="button"
+              {...keepFocusAndRun(() => editorRef.current?.insertText('- [ ] '))}
+              className="shrink-0 rounded-lg p-2 text-[var(--muted)] active:bg-[var(--surface-subtle)] active:text-[var(--ink)]"
+              title="체크박스 (- [ ])"
+              aria-label="체크박스"
+            >
+              <CheckSquare className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              {...keepFocusAndRun(() => editorRef.current?.insertText('[['))}
+              className="shrink-0 rounded-lg p-2 text-[var(--muted)] active:bg-[var(--surface-subtle)] active:text-[var(--ink)]"
+              title="위키링크 ([[)"
+              aria-label="위키링크"
+            >
+              <Link2 className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              {...keepFocusAndRun(() => editorRef.current?.insertText('**', '**'))}
+              className="shrink-0 rounded-lg p-2 text-[var(--muted)] active:bg-[var(--surface-subtle)] active:text-[var(--ink)]"
+              title="굵게 (**)"
+              aria-label="굵게"
+            >
+              <Bold className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              {...keepFocusAndRun(() => editorRef.current?.insertText('## '))}
+              className="shrink-0 rounded-lg p-2 text-[var(--muted)] active:bg-[var(--surface-subtle)] active:text-[var(--ink)]"
+              title="제목 (##)"
+              aria-label="제목"
+            >
+              <Hash className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              {...keepFocusAndRun(() => editorRef.current?.insertText('> '))}
+              className="shrink-0 rounded-lg p-2 text-[var(--muted)] active:bg-[var(--surface-subtle)] active:text-[var(--ink)]"
+              title="인용 (>)"
+              aria-label="인용"
+            >
+              <Quote className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              {...keepFocusAndRun(() =>
+                editorRef.current?.insertText(`- ${formatTimeHHMM(new Date(), config.timezone)} `),
+              )}
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1.5 font-mono text-[11px] font-medium text-[var(--muted)] active:bg-[var(--surface-subtle)] active:text-[var(--ink)]"
+              title="현재 시각 스탬프"
+            >
+              <Clock className="h-3.5 w-3.5" />
+              HH:mm
+            </button>
+            <button
+              type="button"
+              {...keepFocusAndRun(() => editorRef.current?.undo())}
+              className="shrink-0 rounded-lg p-2 text-[var(--muted)] active:bg-[var(--surface-subtle)] active:text-[var(--ink)]"
+              title="실행 취소"
+              aria-label="실행 취소"
+            >
+              <Undo2 className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              {...keepFocusAndRun(() => editorRef.current?.redo())}
+              className="shrink-0 rounded-lg p-2 text-[var(--muted)] active:bg-[var(--surface-subtle)] active:text-[var(--ink)]"
+              title="다시 실행"
+              aria-label="다시 실행"
+            >
+              <Redo2 className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1 pl-1">
+            <button
+              type="button"
+              {...keepFocusAndRun(() => {
+                void handleSaveNow();
+              })}
+              disabled={!dirty}
+              className={`inline-flex shrink-0 items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                dirty
+                  ? 'bg-[var(--accent)] text-white active:scale-95'
+                  : 'bg-[var(--surface-subtle)] text-[var(--muted)] opacity-60'
+              }`}
+            >
+              <Save className="h-3.5 w-3.5" />
+              저장
+            </button>
+            <button
+              type="button"
+              onClick={() => editorRef.current?.blur()}
+              className="rounded-lg p-2 text-[var(--muted)] active:bg-[var(--surface-subtle)]"
+              aria-label="키보드 닫기"
+              title="키보드 닫기"
+            >
+              <ChevronDown className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

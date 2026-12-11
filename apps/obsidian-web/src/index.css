@@ -59,8 +59,9 @@ body,
   width: 100%;
   max-width: 100%;
   height: 100%;
-  overflow-x: hidden;
-  overscroll-behavior-x: none;
+  height: 100dvh;
+  overflow: hidden;
+  overscroll-behavior: none;
   background-color: var(--bg);
   color: var(--ink);
   font-family: "Noto Sans KR", "Apple SD Gothic Neo", system-ui, -apple-system, sans-serif;
@@ -91,6 +92,11 @@ body,
   flex-shrink: 1 !important;
   overflow-wrap: break-word;
   word-break: break-word;
+}
+
+.obsidian-cm-host .cm-line {
+  scroll-margin-top: 56px;
+  scroll-margin-bottom: 104px;
 }
 
 .obsidian-cm-host .cm-lp-base-embed {
