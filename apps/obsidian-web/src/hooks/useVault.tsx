@@ -160,6 +160,7 @@ interface VaultContextValue {
   disconnectPat: () => Promise<void>;
   refreshServerStatus: () => Promise<boolean>;
   getNote: (path: string, forceRemote?: boolean) => Promise<CachedNote | null>;
+  loadNotesForPaths: (paths: string[]) => Promise<CachedNote[]>;
   getAllCachedNotes: () => Promise<CachedNote[]>;
   saveNote: (path: string, content: string, commitMessage?: string) => Promise<CachedNote>;
   toggleCheckbox: (path: string, lineNumber: number) => Promise<CachedNote | null>;
@@ -716,6 +717,60 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return db.noteCache.toArray();
   }, []);
 
+  const loadNotesForPaths = useCallback(async (paths: string[]): Promise<CachedNote[]> => {
+    if (paths.length === 0) return [];
+    const cfg = configRef.current;
+    const useServer = serverConfiguredRef.current;
+    if (!useServer && !cfg.pat.trim()) {
+      const sample = sampleRef.current ?? buildSampleVault();
+      return paths
+        .map((p) => sample.notes[p])
+        .filter((n): n is CachedNote => Boolean(n));
+    }
+
+    const cached = await db.noteCache.bulkGet(paths);
+    const missing: string[] = [];
+    const byPath = new Map<string, CachedNote>();
+    paths.forEach((p, idx) => {
+      const hit = cached[idx];
+      if (hit) byPath.set(p, hit);
+      else missing.push(p);
+    });
+
+    if (missing.length > 0 && navigator.onLine) {
+      let cursor = 0;
+      const concurrency = Math.min(8, missing.length);
+      const workers = Array.from({ length: concurrency }, async () => {
+        while (cursor < missing.length) {
+          const p = missing[cursor++];
+          try {
+            const loaded = await loadNote(cfg, p, useServer);
+            if (loaded) byPath.set(p, loaded);
+          } catch {
+            // ignore individual fetch error
+          }
+        }
+      });
+      await Promise.all(workers);
+
+      setCachedNotePaths((prev) => {
+        let changed = false;
+        const next = new Set(prev);
+        for (const p of byPath.keys()) {
+          if (!next.has(p)) {
+            next.add(p);
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+    }
+
+    return paths
+      .map((p) => byPath.get(p))
+      .filter((n): n is CachedNote => Boolean(n));
+  }, []);
+
   const saveNote = useCallback(
     async (path: string, content: string, commitMessage?: string): Promise<CachedNote> => {
       const cfg = configRef.current;
@@ -1123,6 +1178,7 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     disconnectPat,
     refreshServerStatus,
     getNote,
+    loadNotesForPaths,
     getAllCachedNotes,
     saveNote,
     toggleCheckbox,

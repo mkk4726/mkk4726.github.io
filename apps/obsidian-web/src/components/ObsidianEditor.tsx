@@ -1,4 +1,5 @@
-import React, { useEffect, useImperativeHandle, useRef } from 'react';
+import React, { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Compartment, EditorState } from '@codemirror/state';
 import { EditorView, keymap, placeholder as cmPlaceholder } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, redo, undo } from '@codemirror/commands';
@@ -16,9 +17,14 @@ import {
   Undo2,
 } from 'lucide-react';
 import type { TreeEntry } from '../types';
-import { createLivePreviewExtension } from '../lib/cmLivePreview';
+import {
+  createLivePreviewExtension,
+  type BaseEmbedMountInfo,
+} from '../lib/cmLivePreview';
+import type { BaseContextNote } from '../lib/baseEngine';
 import { formatTimeHHMM } from '../lib/dates';
 import { useVault } from '../hooks/useVault';
+import { BaseView } from './BaseView';
 
 export interface ObsidianEditorHandle {
   scrollToLine: (lineNumber: number) => void;
@@ -29,6 +35,7 @@ export interface ObsidianEditorHandle {
 interface ObsidianEditorProps {
   value: string;
   livePreview: boolean;
+  contextNote?: BaseContextNote;
   onChange: (next: string) => void;
   onSave: () => void;
   onWikilinkClick: (targetPath: string, newTab: boolean) => void;
@@ -42,6 +49,7 @@ export const ObsidianEditor = React.forwardRef<ObsidianEditorHandle, ObsidianEdi
     {
       value,
       livePreview,
+      contextNote,
       onChange,
       onSave,
       onWikilinkClick,
@@ -60,6 +68,29 @@ export const ObsidianEditor = React.forwardRef<ObsidianEditorHandle, ObsidianEdi
     const onWikilinkRef = useRef(onWikilinkClick);
     const onCursorRef = useRef(onCursorChange);
     const treeRef = useRef(treeEntries);
+
+    const [basePortals, setBasePortals] = useState<Map<string, BaseEmbedMountInfo>>(
+      () => new Map(),
+    );
+
+    const handleMountBase = useCallback((info: BaseEmbedMountInfo) => {
+      setBasePortals((prev) => {
+        const existing = prev.get(info.id);
+        if (existing && existing.el === info.el) return prev;
+        const next = new Map(prev);
+        next.set(info.id, info);
+        return next;
+      });
+    }, []);
+
+    const handleUnmountBase = useCallback((id: string) => {
+      setBasePortals((prev) => {
+        if (!prev.has(id)) return prev;
+        const next = new Map(prev);
+        next.delete(id);
+        return next;
+      });
+    }, []);
 
     onChangeRef.current = onChange;
     onSaveRef.current = onSave;
@@ -102,7 +133,7 @@ export const ObsidianEditor = React.forwardRef<ObsidianEditorHandle, ObsidianEdi
         if (!match) return null;
         const query = match.text.slice(2).toLowerCase();
         const options = treeRef.current
-          .filter((e) => e.ext === 'md')
+          .filter((e) => e.ext === 'md' || e.ext === 'base')
           .filter(
             (e) =>
               !query ||
@@ -111,7 +142,7 @@ export const ObsidianEditor = React.forwardRef<ObsidianEditorHandle, ObsidianEdi
           )
           .slice(0, 24)
           .map((e) => {
-            const withoutExt = e.path.replace(/\.md$/i, '');
+            const withoutExt = e.ext === 'md' ? e.path.replace(/\.md$/i, '') : e.path;
             return {
               label: e.basename,
               detail: e.folder || '/',
@@ -170,6 +201,8 @@ export const ObsidianEditor = React.forwardRef<ObsidianEditorHandle, ObsidianEdi
 
       const liveExt = createLivePreviewExtension({
         onWikilinkClick: (target, newTab) => onWikilinkRef.current(target, newTab),
+        onMountBaseEmbed: handleMountBase,
+        onUnmountBaseEmbed: handleUnmountBase,
       });
 
       const state = EditorState.create({
@@ -215,20 +248,26 @@ export const ObsidianEditor = React.forwardRef<ObsidianEditorHandle, ObsidianEdi
       return () => {
         view.destroy();
         viewRef.current = null;
+        setBasePortals(new Map());
       };
-    }, []);
+    }, [handleMountBase, handleUnmountBase]);
 
     // Toggle Live Preview vs Source Mode dynamically without recreating editor
     useEffect(() => {
       const view = viewRef.current;
       if (!view) return;
+      if (!livePreview) {
+        setBasePortals(new Map());
+      }
       const liveExt = createLivePreviewExtension({
         onWikilinkClick: (target, newTab) => onWikilinkRef.current(target, newTab),
+        onMountBaseEmbed: handleMountBase,
+        onUnmountBaseEmbed: handleUnmountBase,
       });
       view.dispatch({
         effects: liveCompRef.current.reconfigure(livePreview ? liveExt : []),
       });
-    }, [livePreview]);
+    }, [livePreview, handleMountBase, handleUnmountBase]);
 
     // Sync external value changes (note switch / auto-merge / template insert)
     useEffect(() => {
@@ -266,7 +305,21 @@ export const ObsidianEditor = React.forwardRef<ObsidianEditorHandle, ObsidianEdi
       <div className="flex flex-col">
         <div ref={containerRef} className="obsidian-cm-host" />
 
-        {/* Obsidian Formatting Bar (always accessible on mobile, subtle sticky bar on desktop when dirty or editing) */}
+        {/* Live React Portals for inline `![[...base#View]]` blocks inside CodeMirror */}
+        {Array.from(basePortals.values()).map((slot) =>
+          createPortal(
+            <BaseView
+              basePath={slot.targetPath}
+              initialViewName={slot.subpath}
+              contextNote={contextNote}
+              embedded
+            />,
+            slot.el,
+            slot.id,
+          ),
+        )}
+
+        {/* Obsidian Formatting Bar */}
         <div className="sticky bottom-[58px] z-20 mt-2 flex items-center justify-between gap-1 overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--surface)]/95 px-2 py-1.5 shadow-sm backdrop-blur md:bottom-2">
           <div className="flex items-center gap-0.5">
             <button

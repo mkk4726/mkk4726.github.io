@@ -1,4 +1,4 @@
-import { RangeSetBuilder, type Extension } from '@codemirror/state';
+import { RangeSetBuilder, StateField, type EditorState, type Extension } from '@codemirror/state';
 import {
   Decoration,
   type DecorationSet,
@@ -9,8 +9,17 @@ import {
 } from '@codemirror/view';
 import { parseWikilinkInner, sanitizeExternalUrl } from './wikilink';
 
+export interface BaseEmbedMountInfo {
+  id: string;
+  el: HTMLElement;
+  targetPath: string;
+  subpath?: string;
+}
+
 export interface LivePreviewCallbacks {
   onWikilinkClick: (targetPath: string, newTab: boolean) => void;
+  onMountBaseEmbed?: (info: BaseEmbedMountInfo) => void;
+  onUnmountBaseEmbed?: (id: string) => void;
 }
 
 class CheckboxWidget extends WidgetType {
@@ -188,6 +197,11 @@ function buildLivePreviewDecorations(
       }
 
       const isActive = activeLines.has(ln);
+
+      // Skip standalone `.base` embed lines when inactive (handled by block StateField)
+      if (!isActive && STANDALONE_BASE_EMBED_RE.test(text)) {
+        continue;
+      }
 
       // Horizontal rule
       if (/^\s*(?:---|\*\*\*|___)\s*$/.test(text)) {
@@ -450,8 +464,106 @@ function buildLivePreviewDecorations(
   return builder.finish();
 }
 
+class BaseEmbedWidget extends WidgetType {
+  private readonly portalId: string;
+
+  constructor(
+    private readonly targetPath: string,
+    private readonly subpath: string | undefined,
+    private readonly lineNumber: number,
+    private readonly onMount?: (info: BaseEmbedMountInfo) => void,
+    private readonly onUnmount?: (id: string) => void,
+  ) {
+    super();
+    this.portalId = `base-${this.lineNumber}-${this.targetPath}#${this.subpath ?? ''}`;
+  }
+
+  eq(other: BaseEmbedWidget): boolean {
+    return (
+      this.targetPath === other.targetPath &&
+      this.subpath === other.subpath &&
+      this.lineNumber === other.lineNumber
+    );
+  }
+
+  toDOM(): HTMLElement {
+    const wrap = document.createElement('div');
+    wrap.className = 'cm-lp-base-embed';
+    wrap.setAttribute('contenteditable', 'false');
+    // Mount React portal into this container
+    this.onMount?.({
+      id: this.portalId,
+      el: wrap,
+      targetPath: this.targetPath,
+      subpath: this.subpath,
+    });
+    return wrap;
+  }
+
+  destroy(): void {
+    this.onUnmount?.(this.portalId);
+  }
+
+  ignoreEvent(): boolean {
+    return true;
+  }
+}
+
+const STANDALONE_BASE_EMBED_RE = /^\s*!\[\[([^\]]+\.base(?:#[^\]|]+)?(?:\|[^\]]+)?)\]\]\s*$/;
+
+function buildBaseEmbedDecorations(
+  state: EditorState,
+  callbacks: LivePreviewCallbacks,
+): DecorationSet {
+  const doc = state.doc;
+  const activeLines = new Set<number>();
+  for (const range of state.selection.ranges) {
+    const startLine = doc.lineAt(range.from).number;
+    const endLine = doc.lineAt(range.to).number;
+    for (let l = startLine; l <= endLine; l++) activeLines.add(l);
+  }
+
+  const builder = new RangeSetBuilder<Decoration>();
+  for (let ln = 1; ln <= doc.lines; ln++) {
+    if (activeLines.has(ln)) continue;
+    const line = doc.line(ln);
+    const m = line.text.match(STANDALONE_BASE_EMBED_RE);
+    if (!m) continue;
+    const parsed = parseWikilinkInner(m[1], true);
+    if (!parsed.targetPath.toLowerCase().endsWith('.base')) continue;
+    builder.add(
+      line.from,
+      line.to,
+      Decoration.replace({
+        widget: new BaseEmbedWidget(
+          parsed.targetPath,
+          parsed.subpath,
+          ln,
+          callbacks.onMountBaseEmbed,
+          callbacks.onUnmountBaseEmbed,
+        ),
+        block: true,
+      }),
+    );
+  }
+  return builder.finish();
+}
+
 export function createLivePreviewExtension(callbacks: LivePreviewCallbacks): Extension {
-  return ViewPlugin.fromClass(
+  const baseEmbedField = StateField.define<DecorationSet>({
+    create(state) {
+      return buildBaseEmbedDecorations(state, callbacks);
+    },
+    update(prev, tr) {
+      if (tr.docChanged || tr.selection) {
+        return buildBaseEmbedDecorations(tr.state, callbacks);
+      }
+      return prev;
+    },
+    provide: (f) => EditorView.decorations.from(f),
+  });
+
+  const inlinePlugin = ViewPlugin.fromClass(
     class {
       decorations: DecorationSet;
       constructor(view: EditorView) {
@@ -467,4 +579,6 @@ export function createLivePreviewExtension(callbacks: LivePreviewCallbacks): Ext
       decorations: (v) => v.decorations,
     },
   );
+
+  return [baseEmbedField, inlinePlugin];
 }
