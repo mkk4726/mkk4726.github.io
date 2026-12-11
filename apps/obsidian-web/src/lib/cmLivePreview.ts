@@ -583,11 +583,33 @@ export function createLivePreviewExtension(callbacks: LivePreviewCallbacks): Ext
   const inlinePlugin = ViewPlugin.fromClass(
     class {
       decorations: DecorationSet;
+      lastActiveLineKey: string;
       constructor(view: EditorView) {
         this.decorations = buildLivePreviewDecorations(view, callbacks);
+        this.lastActiveLineKey = this.computeActiveLineKey(view);
+      }
+      computeActiveLineKey(view: EditorView): string {
+        const doc = view.state.doc;
+        const headLine = doc.lineAt(view.state.selection.main.head).number;
+        const anchorLine = doc.lineAt(view.state.selection.main.anchor).number;
+        return `${anchorLine}:${headLine}`;
       }
       update(update: ViewUpdate) {
+        const nextLineKey = this.computeActiveLineKey(update.view);
+        // Protect Korean/CJK IME composition on Android: map decorations in place while
+        // composing on the same line so DOM mutations never break composition or jerk scroll.
+        if (
+          update.view.composing &&
+          !update.viewportChanged &&
+          nextLineKey === this.lastActiveLineKey
+        ) {
+          if (update.docChanged) {
+            this.decorations = this.decorations.map(update.changes);
+          }
+          return;
+        }
         if (update.docChanged || update.selectionSet || update.viewportChanged) {
+          this.lastActiveLineKey = nextLineKey;
           this.decorations = buildLivePreviewDecorations(update.view, callbacks);
         }
       }

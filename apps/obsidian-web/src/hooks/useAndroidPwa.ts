@@ -40,19 +40,41 @@ export function useAndroidPwa() {
     };
   }, []);
 
-  // Detect Android soft keyboard via VisualViewport height shrink
+  // Detect Android soft keyboard via VisualViewport height shrink & keep outer window pinned
   useEffect(() => {
     const vv = window.visualViewport;
     if (!vv) return;
-    let baseline = window.innerHeight;
+    let baseline = Math.max(window.innerHeight, vv.height);
 
     const handleResize = () => {
       if (vv.height > baseline) baseline = vv.height;
       const delta = baseline - vv.height;
-      setKeyboardOpen(delta > 140);
+      setKeyboardOpen(delta > 120);
+      // Prevent Android Chrome from panning the outer document behind the 100dvh app shell
+      if (window.scrollY !== 0 || window.scrollX !== 0) {
+        window.scrollTo(0, 0);
+      }
     };
+    const handleViewportScroll = () => {
+      if (window.scrollY !== 0 || window.scrollX !== 0) {
+        window.scrollTo(0, 0);
+      }
+    };
+    const handleOrientation = () => {
+      window.setTimeout(() => {
+        baseline = Math.max(window.innerHeight, vv.height);
+        handleResize();
+      }, 250);
+    };
+
     vv.addEventListener('resize', handleResize);
-    return () => vv.removeEventListener('resize', handleResize);
+    vv.addEventListener('scroll', handleViewportScroll);
+    window.addEventListener('orientationchange', handleOrientation);
+    return () => {
+      vv.removeEventListener('resize', handleResize);
+      vv.removeEventListener('scroll', handleViewportScroll);
+      window.removeEventListener('orientationchange', handleOrientation);
+    };
   }, []);
 
   // Parse Android App Shortcuts (`?action=...`) and Web Share Target (`?share_title=...`)

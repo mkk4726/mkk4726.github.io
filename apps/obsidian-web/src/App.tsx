@@ -86,6 +86,14 @@ const MobileObsidianShell: React.FC = () => {
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [dismissInstallBanner, setDismissInstallBanner] = useState(false);
+  const [editorFocused, setEditorFocused] = useState(false);
+
+  // Reset editor focus state cleanly when switching tabs or entering Read mode
+  useEffect(() => {
+    if (activeTab?.viewMode === 'read') {
+      setEditorFocused(false);
+    }
+  }, [activeTab?.id, activeTab?.viewMode]);
 
   // Intercept Android hardware/gesture Back button so it navigates inside the app instead of closing immediately
   const overlayCount =
@@ -391,14 +399,15 @@ const MobileObsidianShell: React.FC = () => {
               key={activeTab.id}
               tab={activeTab}
               keyboardOpen={keyboardOpen}
+              onEditorFocusChange={setEditorFocused}
             />
           )}
         </main>
 
         {/* ============================================================
-            ANDROID THUMB-ZONE 5-BUTTON BOTTOM BAR (hidden while typing)
+            ANDROID THUMB-ZONE 5-BUTTON BOTTOM BAR (swaps cleanly to Formatting Dock while typing)
            ============================================================ */}
-        {!keyboardOpen && (
+        {!keyboardOpen && !editorFocused && (
           <nav
             aria-label="모바일 하단 탐색 바"
             className="flex h-15 shrink-0 items-center justify-around border-t border-[var(--border)] bg-[var(--surface)] px-2 pb-[env(safe-area-inset-bottom)]"

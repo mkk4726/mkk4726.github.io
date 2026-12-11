@@ -5,32 +5,22 @@ import { EditorView, keymap, placeholder as cmPlaceholder } from '@codemirror/vi
 import { defaultKeymap, history, historyKeymap, redo, undo } from '@codemirror/commands';
 import { markdown } from '@codemirror/lang-markdown';
 import { autocompletion, type CompletionContext } from '@codemirror/autocomplete';
-import {
-  Bold,
-  CheckSquare,
-  ChevronDown,
-  Clock,
-  Hash,
-  Link2,
-  Quote,
-  Redo2,
-  Save,
-  Undo2,
-} from 'lucide-react';
 import type { TreeEntry } from '../types';
 import {
   createLivePreviewExtension,
   type BaseEmbedMountInfo,
 } from '../lib/cmLivePreview';
 import type { BaseContextNote } from '../lib/baseEngine';
-import { formatTimeHHMM } from '../lib/dates';
-import { useVault } from '../hooks/useVault';
 import { BaseView } from './BaseView';
 
 export interface ObsidianEditorHandle {
   scrollToLine: (lineNumber: number) => void;
-  insertText: (snippet: string) => void;
+  insertText: (snippet: string, wrapEnd?: string) => void;
+  undo: () => void;
+  redo: () => void;
   focus: () => void;
+  blur: () => void;
+  flushPendingChange: () => string | null;
 }
 
 interface ObsidianEditorProps {
@@ -41,8 +31,7 @@ interface ObsidianEditorProps {
   onChange: (next: string) => void;
   onSave: () => void;
   onWikilinkClick: (targetPath: string, newTab: boolean) => void;
-  onCursorChange?: (info: { line: number; col: number }) => void;
-  dirty: boolean;
+  onFocusChange?: (focused: boolean) => void;
   treeEntries: TreeEntry[];
 }
 
@@ -56,21 +45,23 @@ export const ObsidianEditor = React.forwardRef<ObsidianEditorHandle, ObsidianEdi
       onChange,
       onSave,
       onWikilinkClick,
-      onCursorChange,
-      dirty,
+      onFocusChange,
       treeEntries,
     },
     ref,
   ) => {
-    const { config } = useVault();
     const containerRef = useRef<HTMLDivElement | null>(null);
     const viewRef = useRef<EditorView | null>(null);
     const liveCompRef = useRef<Compartment>(new Compartment());
     const onChangeRef = useRef(onChange);
     const onSaveRef = useRef(onSave);
     const onWikilinkRef = useRef(onWikilinkClick);
-    const onCursorRef = useRef(onCursorChange);
+    const onFocusChangeRef = useRef(onFocusChange);
     const treeRef = useRef(treeEntries);
+
+    const lastEmittedValueRef = useRef<string>(value);
+    const emitTimerRef = useRef<number | null>(null);
+    const prevKeyboardOpenRef = useRef<boolean>(keyboardOpen);
 
     const [basePortals, setBasePortals] = useState<Map<string, BaseEmbedMountInfo>>(
       () => new Map(),
@@ -98,8 +89,58 @@ export const ObsidianEditor = React.forwardRef<ObsidianEditorHandle, ObsidianEdi
     onChangeRef.current = onChange;
     onSaveRef.current = onSave;
     onWikilinkRef.current = onWikilinkClick;
-    onCursorRef.current = onCursorChange;
+    onFocusChangeRef.current = onFocusChange;
     treeRef.current = treeEntries;
+
+    const flushDocToReact = useCallback((): string | null => {
+      if (emitTimerRef.current !== null) {
+        window.clearTimeout(emitTimerRef.current);
+        emitTimerRef.current = null;
+      }
+      const view = viewRef.current;
+      if (!view) return null;
+      const docStr = view.state.doc.toString();
+      if (docStr !== lastEmittedValueRef.current) {
+        lastEmittedValueRef.current = docStr;
+        onChangeRef.current(docStr);
+      }
+      return docStr;
+    }, []);
+
+    /**
+     * Mobile typewriter caret keeper:
+     * Only scrolls the pane if the soft keyboard actually obscured the active caret
+     * (or pushed it above the header). If the caret is already comfortably visible,
+     * does NOT move the screen at all!
+     */
+    const ensureCaretVisible = useCallback(() => {
+      const view = viewRef.current;
+      if (!view || !view.hasFocus) return;
+      const scroller = containerRef.current?.closest(
+        '[id^="pane-scroll-"]',
+      ) as HTMLElement | null;
+      if (!scroller) return;
+
+      const head = view.state.selection.main.head;
+      const coords = view.coordsAtPos(head);
+      if (!coords) return;
+
+      const rect = scroller.getBoundingClientRect();
+      const topSafe = rect.top + 36;
+      const bottomSafe = rect.bottom - 56;
+
+      if (coords.top >= topSafe && coords.bottom <= bottomSafe) {
+        return;
+      }
+
+      // Gently position caret in the comfortable middle-upper band (~42% from pane top)
+      const desiredY = rect.top + rect.height * 0.42;
+      const delta = coords.top - desiredY;
+      scroller.scrollTo({
+        top: Math.max(0, scroller.scrollTop + delta),
+        behavior: 'smooth',
+      });
+    }, []);
 
     useImperativeHandle(ref, () => ({
       scrollToLine(lineNumber: number) {
@@ -109,22 +150,50 @@ export const ObsidianEditor = React.forwardRef<ObsidianEditorHandle, ObsidianEdi
         const line = view.state.doc.line(clamped);
         view.dispatch({
           selection: { anchor: line.from },
-          effects: EditorView.scrollIntoView(line.from, { y: 'start', yMargin: 40 }),
+          effects: EditorView.scrollIntoView(line.from, { y: 'start', yMargin: 48 }),
         });
         view.focus();
       },
-      insertText(snippet: string) {
+      insertText(snippet: string, wrapEnd?: string) {
         const view = viewRef.current;
         if (!view) return;
         const { from, to } = view.state.selection.main;
-        view.dispatch({
-          changes: { from, to, insert: snippet },
-          selection: { anchor: from + snippet.length },
-        });
+        if (wrapEnd) {
+          const selected = view.state.sliceDoc(from, to);
+          const inserted = `${snippet}${selected}${wrapEnd}`;
+          view.dispatch({
+            changes: { from, to, insert: inserted },
+            selection: { anchor: from + snippet.length + selected.length },
+          });
+        } else {
+          view.dispatch({
+            changes: { from, to, insert: snippet },
+            selection: { anchor: from + snippet.length },
+          });
+        }
         view.focus();
+      },
+      undo() {
+        if (viewRef.current) {
+          undo(viewRef.current);
+          viewRef.current.focus();
+        }
+      },
+      redo() {
+        if (viewRef.current) {
+          redo(viewRef.current);
+          viewRef.current.focus();
+        }
       },
       focus() {
         viewRef.current?.focus();
+      },
+      blur() {
+        flushDocToReact();
+        viewRef.current?.contentDOM.blur();
+      },
+      flushPendingChange() {
+        return flushDocToReact();
       },
     }));
 
@@ -177,7 +246,7 @@ export const ObsidianEditor = React.forwardRef<ObsidianEditorHandle, ObsidianEdi
           maxWidth: '100%',
         },
         '.cm-content': {
-          padding: '4px 0 120px',
+          padding: '4px 0 42vh',
           caretColor: 'var(--accent)',
           width: '100%',
           maxWidth: '100%',
@@ -222,6 +291,7 @@ export const ObsidianEditor = React.forwardRef<ObsidianEditorHandle, ObsidianEdi
           history(),
           markdown(),
           EditorView.lineWrapping,
+          EditorView.scrollMargins.of(() => ({ top: 48, bottom: 88 })),
           cmPlaceholder('여기를 탭해서 바로 작성하세요...'),
           autocompletion({ override: [wikilinkSource] }),
           liveCompRef.current.of(livePreview ? liveExt : []),
@@ -230,6 +300,7 @@ export const ObsidianEditor = React.forwardRef<ObsidianEditorHandle, ObsidianEdi
             {
               key: 'Mod-s',
               run: () => {
+                flushDocToReact();
                 onSaveRef.current();
                 return true;
               },
@@ -237,14 +308,34 @@ export const ObsidianEditor = React.forwardRef<ObsidianEditorHandle, ObsidianEdi
             ...defaultKeymap,
             ...historyKeymap,
           ]),
+          EditorView.domEventHandlers({
+            focus: () => {
+              onFocusChangeRef.current?.(true);
+            },
+            blur: () => {
+              flushDocToReact();
+              onFocusChangeRef.current?.(false);
+            },
+            compositionend: () => {
+              // Flush committed Korean/CJK word cleanly once IME composition finishes
+              window.setTimeout(() => flushDocToReact(), 0);
+            },
+          }),
           EditorView.updateListener.of((update) => {
             if (update.docChanged) {
-              onChangeRef.current(update.state.doc.toString());
-            }
-            if (update.selectionSet && onCursorRef.current) {
-              const head = update.state.selection.main.head;
-              const line = update.state.doc.lineAt(head);
-              onCursorRef.current({ line: line.number, col: head - line.from + 1 });
+              // Coalesce React draft updates at 120ms so CodeMirror types at native 60fps
+              // with zero React re-renders per Korean jamo keystroke.
+              if (emitTimerRef.current !== null) {
+                window.clearTimeout(emitTimerRef.current);
+              }
+              emitTimerRef.current = window.setTimeout(() => {
+                emitTimerRef.current = null;
+                const docStr = update.view.state.doc.toString();
+                if (docStr !== lastEmittedValueRef.current) {
+                  lastEmittedValueRef.current = docStr;
+                  onChangeRef.current(docStr);
+                }
+              }, 120);
             }
           }),
         ],
@@ -255,13 +346,19 @@ export const ObsidianEditor = React.forwardRef<ObsidianEditorHandle, ObsidianEdi
         parent: containerRef.current,
       });
       viewRef.current = view;
+      lastEmittedValueRef.current = value;
 
       return () => {
+        if (emitTimerRef.current !== null) {
+          window.clearTimeout(emitTimerRef.current);
+          emitTimerRef.current = null;
+        }
+        onFocusChangeRef.current?.(false);
         view.destroy();
         viewRef.current = null;
         setBasePortals(new Map());
       };
-    }, [handleMountBase, handleUnmountBase]);
+    }, [handleMountBase, handleUnmountBase, flushDocToReact]);
 
     // Toggle Live Preview vs Source Mode dynamically without recreating editor
     useEffect(() => {
@@ -280,11 +377,27 @@ export const ObsidianEditor = React.forwardRef<ObsidianEditorHandle, ObsidianEdi
       });
     }, [livePreview, handleMountBase, handleUnmountBase]);
 
+    // Gently keep caret visible ONLY when Android keyboard finishes sliding open and covers caret
+    useEffect(() => {
+      const wasOpen = prevKeyboardOpenRef.current;
+      prevKeyboardOpenRef.current = keyboardOpen;
+      if (!wasOpen && keyboardOpen) {
+        const timer = window.setTimeout(() => {
+          ensureCaretVisible();
+        }, 120);
+        return () => window.clearTimeout(timer);
+      }
+    }, [keyboardOpen, ensureCaretVisible]);
+
     // Sync external value changes (note switch / auto-merge / template insert) without snapping scroll
     useEffect(() => {
       const view = viewRef.current;
       if (!view) return;
+      // Never echo back our own emitted typing state into CodeMirror
+      if (value === lastEmittedValueRef.current) return;
+
       const current = view.state.doc.toString();
+      lastEmittedValueRef.current = value;
       if (current !== value) {
         const scroller = containerRef.current?.closest(
           '[id^="pane-scroll-"]',
@@ -304,26 +417,6 @@ export const ObsidianEditor = React.forwardRef<ObsidianEditorHandle, ObsidianEdi
       }
     }, [value]);
 
-    const insertAtCursor = (snippet: string, wrapEnd?: string) => {
-      const view = viewRef.current;
-      if (!view) return;
-      const { from, to } = view.state.selection.main;
-      if (wrapEnd) {
-        const selected = view.state.sliceDoc(from, to);
-        const inserted = `${snippet}${selected}${wrapEnd}`;
-        view.dispatch({
-          changes: { from, to, insert: inserted },
-          selection: { anchor: from + snippet.length + selected.length },
-        });
-      } else {
-        view.dispatch({
-          changes: { from, to, insert: snippet },
-          selection: { anchor: from + snippet.length },
-        });
-      }
-      view.focus();
-    };
-
     return (
       <div className="flex min-w-0 max-w-full flex-col">
         <div ref={containerRef} className="obsidian-cm-host min-w-0 max-w-full" />
@@ -341,133 +434,9 @@ export const ObsidianEditor = React.forwardRef<ObsidianEditorHandle, ObsidianEdi
             slot.id,
           ),
         )}
-
-        {/* Android Keyboard-Docked Obsidian Formatting Bar */}
-        <div
-          className={`sticky z-20 mt-2 flex items-center justify-between gap-1 overflow-x-auto border border-[var(--border)] bg-[var(--surface)]/95 px-2 py-1.5 shadow-md backdrop-blur ${
-            keyboardOpen ? 'bottom-0 -mx-4 rounded-none border-x-0' : 'bottom-2 rounded-2xl'
-          }`}
-        >
-          <div className="flex items-center gap-0.5">
-            <button
-              type="button"
-              onMouseDown={(e) => {
-                e.preventDefault();
-                insertAtCursor('- [ ] ');
-              }}
-              className="rounded-lg p-2 text-[var(--muted)] active:bg-[var(--surface-subtle)] active:text-[var(--ink)]"
-              title="체크박스 (- [ ])"
-            >
-              <CheckSquare className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onMouseDown={(e) => {
-                e.preventDefault();
-                insertAtCursor('[[');
-              }}
-              className="rounded-lg p-2 text-[var(--muted)] active:bg-[var(--surface-subtle)] active:text-[var(--ink)]"
-              title="위키링크 ([[)"
-            >
-              <Link2 className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onMouseDown={(e) => {
-                e.preventDefault();
-                insertAtCursor('**', '**');
-              }}
-              className="rounded-lg p-2 text-[var(--muted)] active:bg-[var(--surface-subtle)] active:text-[var(--ink)]"
-              title="굵게 (**)"
-            >
-              <Bold className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onMouseDown={(e) => {
-                e.preventDefault();
-                insertAtCursor('## ');
-              }}
-              className="rounded-lg p-2 text-[var(--muted)] active:bg-[var(--surface-subtle)] active:text-[var(--ink)]"
-              title="제목 (##)"
-            >
-              <Hash className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onMouseDown={(e) => {
-                e.preventDefault();
-                insertAtCursor('> ');
-              }}
-              className="rounded-lg p-2 text-[var(--muted)] active:bg-[var(--surface-subtle)] active:text-[var(--ink)]"
-              title="인용 (>)"
-            >
-              <Quote className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onMouseDown={(e) => {
-                e.preventDefault();
-                insertAtCursor(`- ${formatTimeHHMM(new Date(), config.timezone)} `);
-              }}
-              className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 font-mono text-[11px] font-medium text-[var(--muted)] active:bg-[var(--surface-subtle)] active:text-[var(--ink)]"
-              title="현재 시각 스탬프"
-            >
-              <Clock className="h-3.5 w-3.5" />
-              HH:mm
-            </button>
-            <button
-              type="button"
-              onMouseDown={(e) => {
-                e.preventDefault();
-                if (viewRef.current) undo(viewRef.current);
-              }}
-              className="rounded-lg p-2 text-[var(--muted)] active:bg-[var(--surface-subtle)] active:text-[var(--ink)]"
-              title="실행 취소"
-            >
-              <Undo2 className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onMouseDown={(e) => {
-                e.preventDefault();
-                if (viewRef.current) redo(viewRef.current);
-              }}
-              className="rounded-lg p-2 text-[var(--muted)] active:bg-[var(--surface-subtle)] active:text-[var(--ink)]"
-              title="다시 실행"
-            >
-              <Redo2 className="h-4 w-4" />
-            </button>
-          </div>
-
-          <div className="flex shrink-0 items-center gap-1">
-            {keyboardOpen && (
-              <button
-                type="button"
-                onClick={() => viewRef.current?.contentDOM.blur()}
-                className="rounded-lg p-2 text-[var(--muted)] active:bg-[var(--surface-subtle)]"
-                aria-label="키보드 닫기"
-              >
-                <ChevronDown className="h-4 w-4" />
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={onSave}
-              disabled={!dirty}
-              className={`inline-flex shrink-0 items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${
-                dirty
-                  ? 'bg-[var(--accent)] text-white'
-                  : 'bg-[var(--surface-subtle)] text-[var(--muted)]'
-              }`}
-            >
-              <Save className="h-3.5 w-3.5" />
-              {dirty ? '저장' : '저장됨'}
-            </button>
-          </div>
-        </div>
       </div>
     );
   },
 );
+
 ObsidianEditor.displayName = 'ObsidianEditor';
