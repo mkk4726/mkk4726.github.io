@@ -28,27 +28,55 @@ export interface LivePreviewCallbacks {
 
 class CheckboxWidget extends WidgetType {
   constructor(
-    private readonly checked: boolean,
+    private readonly statusChar: string,
     private readonly fromPos: number,
   ) {
     super();
   }
 
   eq(other: CheckboxWidget): boolean {
-    return this.checked === other.checked && this.fromPos === other.fromPos;
+    return this.statusChar === other.statusChar && this.fromPos === other.fromPos;
   }
 
   toDOM(view: EditorView): HTMLElement {
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = this.checked ? 'cm-lp-checkbox cm-lp-checkbox-checked' : 'cm-lp-checkbox';
-    btn.setAttribute('aria-pressed', String(this.checked));
-    btn.setAttribute('aria-label', this.checked ? '완료됨' : '미완료');
-    btn.textContent = this.checked ? '✓' : '';
+    const lower = this.statusChar.toLowerCase();
+    const isChecked = lower === 'x';
+
+    let cls = 'cm-lp-checkbox';
+    let glyph = '';
+    if (isChecked) {
+      cls += ' cm-lp-checkbox-checked';
+      glyph = '✓';
+    } else if (this.statusChar === '/') {
+      cls += ' cm-lp-checkbox-progress';
+      glyph = '◐';
+    } else if (this.statusChar === '>') {
+      cls += ' cm-lp-checkbox-forward';
+      glyph = '→';
+    } else if (this.statusChar === '-') {
+      cls += ' cm-lp-checkbox-cancel';
+      glyph = '–';
+    } else if (this.statusChar === '!') {
+      cls += ' cm-lp-checkbox-important';
+      glyph = '!';
+    } else if (this.statusChar === '?') {
+      cls += ' cm-lp-checkbox-question';
+      glyph = '?';
+    } else if (this.statusChar === 'i') {
+      cls += ' cm-lp-checkbox-info';
+      glyph = 'i';
+    }
+
+    btn.className = cls;
+    btn.setAttribute('aria-pressed', String(isChecked));
+    btn.setAttribute('aria-label', isChecked ? '완료됨' : `상태: ${this.statusChar}`);
+    btn.textContent = glyph;
     btn.addEventListener('mousedown', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      const next = this.checked ? '[ ]' : '[x]';
+      const next = isChecked ? '[ ]' : '[x]';
       view.dispatch({
         changes: { from: this.fromPos, to: this.fromPos + 3, insert: next },
       });
@@ -220,10 +248,10 @@ function buildLivePreviewDecorations(
 
       let contentOffset = 0;
 
-      // Headings
+      // Headings (H1..H6 color-coded per heading-title-colors.css)
       const headingMatch = text.match(/^(#{1,6})(\s+)/);
       if (headingMatch) {
-        const level = Math.min(4, headingMatch[1].length);
+        const level = Math.min(6, headingMatch[1].length);
         decos.push({
           from: line.from,
           to: line.from,
@@ -271,11 +299,13 @@ function buildLivePreviewDecorations(
         }
       }
 
-      // Task checkbox (`- [ ] ` or `- [x] `) — interactive even on active line!
-      const taskMatch = text.match(/^(\s*[-*+]\s+)(\[([ xX])\])(\s*)/);
+      // Task checkbox (`- [ ] `, `- [x] `, plus custom `[/]`, `[>]`, `[-]`, `[!]`, `[?]`, `[i]`)
+      const taskMatch = text.match(/^(\s*[-*+]\s+)(\[([ xX/>\-!?i])\])(\s*)/);
       if (taskMatch) {
         const prefixLen = taskMatch[1].length;
-        const checked = taskMatch[3].toLowerCase() === 'x';
+        const statusChar = taskMatch[3];
+        const checked = statusChar.toLowerCase() === 'x';
+        const cancelled = statusChar === '-';
         const bracketStart = line.from + prefixLen;
         contentOffset = Math.max(contentOffset, prefixLen + 3);
 
@@ -285,15 +315,17 @@ function buildLivePreviewDecorations(
             to: bracketStart + 3,
             isLine: false,
             deco: Decoration.replace({
-              widget: new CheckboxWidget(checked, bracketStart),
+              widget: new CheckboxWidget(statusChar, bracketStart),
             }),
           });
-          if (checked && line.from + contentOffset < line.to) {
+          if ((checked || cancelled) && line.from + contentOffset < line.to) {
             decos.push({
               from: line.from + contentOffset,
               to: line.to,
               isLine: false,
-              deco: Decoration.mark({ class: 'cm-lp-task-done' }),
+              deco: Decoration.mark({
+                class: cancelled ? 'cm-lp-task-cancel' : 'cm-lp-task-done',
+              }),
             });
           }
         } else {
@@ -399,6 +431,27 @@ function buildLivePreviewDecorations(
               deco: Decoration.mark({ class: 'cm-lp-code' }),
             });
             decos.push({ from: end - 1, to: end, isLine: false, deco: Decoration.replace({}) });
+          },
+        });
+      }
+
+      // 3.5. Highlight `==text==` (heading-title-colors.css warm yellow highlight)
+      for (const m of scanText.matchAll(/==([^=\n]+)==/g)) {
+        if (m.index === undefined) continue;
+        const start = line.from + contentOffset + m.index;
+        const end = start + m[0].length;
+        inlineMatches.push({
+          start,
+          end,
+          apply: () => {
+            decos.push({ from: start, to: start + 2, isLine: false, deco: Decoration.replace({}) });
+            decos.push({
+              from: start + 2,
+              to: end - 2,
+              isLine: false,
+              deco: Decoration.mark({ class: 'cm-lp-highlight' }),
+            });
+            decos.push({ from: end - 2, to: end, isLine: false, deco: Decoration.replace({}) });
           },
         });
       }
@@ -516,7 +569,7 @@ class BaseEmbedWidget extends WidgetType {
 const STANDALONE_BASE_EMBED_RE = /^\s*!\[\[([^\]]+\.base(?:#[^\]|]+)?(?:\|[^\]]+)?)\]\]\s*$/;
 
 const TABLE_CELL_INLINE_RE =
-  /(<br\s*\/?>|`[^`]+`|\[\[[^\]]+\]\]|\[[^\]]+\]\([^)]+\)|\*\*[^*]+\*\*|~~[^~]+~~|\*[^*\s][^*]*\*)/gi;
+  /(<br\s*\/?>|`[^`]+`|\[\[[^\]]+\]\]|\[[^\]]+\]\([^)]+\)|==[^=\n]+==|\*\*[^*]+\*\*|~~[^~]+~~|\*[^*\s][^*]*\*)/gi;
 
 function appendFormattedCellContent(
   parent: HTMLElement,
@@ -569,8 +622,14 @@ function appendFormattedCellContent(
       } else {
         parent.appendChild(document.createTextNode(label));
       }
+    } else if (token.startsWith('==') && token.endsWith('==')) {
+      const mark = document.createElement('mark');
+      mark.className = 'cm-lp-highlight';
+      mark.textContent = token.slice(2, -2);
+      parent.appendChild(mark);
     } else if (token.startsWith('**') && token.endsWith('**')) {
       const strong = document.createElement('strong');
+      strong.className = 'cm-lp-strong';
       strong.textContent = token.slice(2, -2);
       parent.appendChild(strong);
     } else if (token.startsWith('~~') && token.endsWith('~~')) {

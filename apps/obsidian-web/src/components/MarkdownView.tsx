@@ -118,6 +118,18 @@ export const MarkdownView: React.FC<MarkdownViewProps> = ({
     }
   };
 
+  const renderPlainWithHighlights = (chunk: string, keyBase: string): React.ReactNode => {
+    if (!chunk.includes('==')) return chunk;
+    const parts = chunk.split(/(==[^=\n]+==)/g);
+    return parts.map((part, idx) =>
+      part.startsWith('==') && part.endsWith('==') && part.length > 4 ? (
+        <mark key={`${keyBase}-hl-${idx}`}>{part.slice(2, -2)}</mark>
+      ) : (
+        part
+      ),
+    );
+  };
+
   const renderTextWithWikilinks = (text: string, keyPrefix: string): React.ReactNode[] => {
     const out: React.ReactNode[] = [];
     let lastIndex = 0;
@@ -126,7 +138,11 @@ export const MarkdownView: React.FC<MarkdownViewProps> = ({
 
     while ((match = WIKILINK_REGEX.exec(text)) !== null) {
       if (match.index > lastIndex) {
-        out.push(text.slice(lastIndex, match.index));
+        out.push(
+          <React.Fragment key={`${keyPrefix}-txt-${lastIndex}`}>
+            {renderPlainWithHighlights(text.slice(lastIndex, match.index), `${keyPrefix}-${lastIndex}`)}
+          </React.Fragment>,
+        );
       }
       const isEmbed = Boolean(match[1]);
       const info = parseWikilinkInner(match[2], isEmbed);
@@ -199,7 +215,11 @@ export const MarkdownView: React.FC<MarkdownViewProps> = ({
     }
 
     if (lastIndex < text.length) {
-      out.push(text.slice(lastIndex));
+      out.push(
+        <React.Fragment key={`${keyPrefix}-tail-${lastIndex}`}>
+          {renderPlainWithHighlights(text.slice(lastIndex), `${keyPrefix}-tail`)}
+        </React.Fragment>,
+      );
     }
 
     return out;
@@ -275,7 +295,7 @@ export const MarkdownView: React.FC<MarkdownViewProps> = ({
             href={safeHref}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-baseline gap-0.5 text-[var(--accent)] underline decoration-[var(--accent)]/40 underline-offset-2 hover:decoration-[var(--accent)]"
+            className="md-ext-link inline-flex items-baseline gap-0.5 underline decoration-current/40 underline-offset-2 hover:decoration-current"
           >
             <span>{children}</span>
             <ExternalLink className="inline h-3 w-3 shrink-0 opacity-70" />
@@ -376,13 +396,13 @@ export const MarkdownView: React.FC<MarkdownViewProps> = ({
           >
             <table className="w-full border-collapse text-[13px] leading-relaxed">
               {headerRow && (
-                <thead className="bg-[var(--surface)]">
+                <thead style={{ backgroundColor: 'var(--table-header-bg)' }}>
                   <tr>
                     {headerRow.children.map((cell, ci) => (
                       <th
                         key={`${key}-h-${ci}`}
                         style={{ textAlign: aligns[ci] ?? 'left' }}
-                        className="whitespace-nowrap border-b border-[var(--border)] px-3 py-2 text-xs font-semibold text-[var(--muted)]"
+                        className="whitespace-nowrap border-b border-[var(--border)] px-3 py-2 text-xs font-bold text-[var(--ink)]"
                       >
                         {cell.children.map((c, j) => renderNode(c, `${key}-h-${ci}-${j}`))}
                       </th>
@@ -394,7 +414,8 @@ export const MarkdownView: React.FC<MarkdownViewProps> = ({
                 {bodyRows.map((row, ri) => (
                   <tr
                     key={`${key}-r-${ri}`}
-                    className="border-b border-[var(--border)]/80 last:border-b-0 odd:bg-[var(--bg)] even:bg-[var(--surface)]/45"
+                    style={ri % 2 === 1 ? { backgroundColor: 'var(--table-row-alt-bg)' } : undefined}
+                    className="border-b border-[var(--border)]/80 last:border-b-0"
                   >
                     {row.children.map((cell, ci) => (
                       <td

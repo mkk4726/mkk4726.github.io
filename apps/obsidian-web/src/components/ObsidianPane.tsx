@@ -453,8 +453,8 @@ export const ObsidianPane: React.FC<ObsidianPaneProps> = ({
           </div>
         </div>
 
-        {/* Inline Note Title */}
-        <h1 className="mb-2.5 text-[24px] font-bold leading-tight tracking-tight text-[var(--ink)]">
+        {/* Inline Note Title (styled like Obsidian `.inline-title`) */}
+        <h1 className="vp-inline-title mb-2.5 text-[22px] font-bold leading-tight tracking-tight">
           {title}
         </h1>
 
