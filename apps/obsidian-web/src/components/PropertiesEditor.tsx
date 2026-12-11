@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ChevronDown, ChevronRight, Plus, Trash2, X } from 'lucide-react';
 import { parseWikilinkInner, resolveVaultTarget } from '../lib/wikilink';
+import { getPropertyPillStyle } from '../lib/obsidianTheme';
 import { useVault } from '../hooks/useVault';
 
 interface PropertiesEditorProps {
@@ -102,11 +103,18 @@ export const PropertiesEditor: React.FC<PropertiesEditorProps> = ({
         </button>
 
         <div className="flex items-center gap-1.5">
-          {!open && frontmatter['상태'] ? (
-            <span className="rounded bg-[var(--surface)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--ink)] border border-[var(--border)]">
-              {String(frontmatter['상태'])}
-            </span>
-          ) : null}
+          {!open && frontmatter['상태'] ? (() => {
+            const st = String(frontmatter['상태']);
+            const pill = getPropertyPillStyle('상태', st);
+            return (
+              <span
+                style={pill ? { backgroundColor: pill.bg, color: pill.color } : undefined}
+                className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--ink)]"
+              >
+                {st}
+              </span>
+            );
+          })() : null}
           {!open && frontmatter['점수'] !== undefined && frontmatter['점수'] !== null && String(frontmatter['점수']) !== '' ? (
             <span className="rounded bg-[var(--accent-soft)] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[var(--accent)]">
               {String(frontmatter['점수'])}점
@@ -192,49 +200,63 @@ export const PropertiesEditor: React.FC<PropertiesEditorProps> = ({
                         </button>
                       )}
                     </div>
-                  ) : isStatusKey ? (
-                    <select
-                      value={val === null || val === undefined ? '' : String(val)}
-                      onChange={(e) => onSetProperty(key, e.target.value)}
-                      className="w-full max-w-[200px] rounded-lg border border-transparent bg-[var(--surface)] px-2 py-1 text-xs text-[var(--ink)] hover:border-[var(--border)] focus:border-[var(--accent)] focus:outline-none"
-                    >
-                      {!STATUS_PRESETS.includes(String(val ?? '')) && val ? (
-                        <option value={String(val)}>{String(val)}</option>
-                      ) : null}
-                      <option value="">(비어 있음)</option>
-                      {STATUS_PRESETS.map((s) => (
-                        <option key={s} value={s}>
-                          {s}
-                        </option>
-                      ))}
-                    </select>
-                  ) : isDateKey ? (
+                  ) : isStatusKey ? (() => {
+                    const strVal = val === null || val === undefined ? '' : String(val);
+                    const pill = getPropertyPillStyle(key, strVal);
+                    return (
+                      <select
+                        value={strVal}
+                        onChange={(e) => onSetProperty(key, e.target.value)}
+                        style={pill ? { backgroundColor: pill.bg, color: pill.color } : undefined}
+                        className="w-full max-w-[200px] rounded-full border border-transparent bg-[var(--surface)] px-2.5 py-1 text-xs font-semibold text-[var(--ink)] hover:border-[var(--border)] focus:border-[var(--accent)] focus:outline-none"
+                      >
+                        {!STATUS_PRESETS.includes(strVal) && val ? (
+                          <option value={strVal}>{strVal}</option>
+                        ) : null}
+                        <option value="">(비어 있음)</option>
+                        {STATUS_PRESETS.map((s) => (
+                          <option key={s} value={s}>
+                            {s}
+                          </option>
+                        ))}
+                      </select>
+                    );
+                  })() : isDateKey ? (
                     <input
                       type="date"
                       value={val instanceof Date ? val.toISOString().slice(0, 10) : String(val ?? '').slice(0, 10)}
                       onChange={(e) => onSetProperty(key, e.target.value)}
                       className="rounded-lg border border-transparent bg-[var(--surface)] px-2 py-1 font-mono text-xs text-[var(--ink)] hover:border-[var(--border)] focus:border-[var(--accent)] focus:outline-none"
                     />
-                  ) : (
-                    <input
-                      type={isNumberKey ? 'number' : 'text'}
-                      step={key === '평균몰입도' ? '0.1' : 'any'}
-                      defaultValue={val === null || val === undefined ? '' : String(val)}
-                      key={`${notePath}-${key}-${String(val ?? '')}`}
-                      onBlur={(e) => {
-                        const raw = e.target.value;
-                        const prevStr = val === null || val === undefined ? '' : String(val);
-                        if (raw === prevStr) return;
-                        if (isNumberKey) {
-                          onSetProperty(key, raw === '' ? null : Number(raw));
-                        } else {
-                          onSetProperty(key, raw);
-                        }
-                      }}
-                      placeholder="(비어 있음)"
-                      className="w-full rounded-lg border border-transparent bg-transparent px-2 py-1 text-xs text-[var(--ink)] placeholder:text-[var(--muted)]/60 hover:border-[var(--border)] hover:bg-[var(--surface)] focus:border-[var(--accent)] focus:bg-[var(--surface)] focus:outline-none"
-                    />
-                  )}
+                  ) : (() => {
+                    const strVal = val === null || val === undefined ? '' : String(val);
+                    const pill = getPropertyPillStyle(key, strVal);
+                    return (
+                      <input
+                        type={isNumberKey ? 'number' : 'text'}
+                        step={key === '평균몰입도' ? '0.1' : 'any'}
+                        defaultValue={strVal}
+                        key={`${notePath}-${key}-${strVal}`}
+                        style={pill ? { backgroundColor: pill.bg, color: pill.color } : undefined}
+                        onBlur={(e) => {
+                          const raw = e.target.value;
+                          const prevStr = val === null || val === undefined ? '' : String(val);
+                          if (raw === prevStr) return;
+                          if (isNumberKey) {
+                            onSetProperty(key, raw === '' ? null : Number(raw));
+                          } else {
+                            onSetProperty(key, raw);
+                          }
+                        }}
+                        placeholder="(비어 있음)"
+                        className={`w-full border border-transparent px-2.5 py-1 text-xs placeholder:text-[var(--muted)]/60 hover:border-[var(--border)] focus:border-[var(--accent)] focus:outline-none ${
+                          pill
+                            ? 'max-w-[140px] rounded-full font-semibold'
+                            : 'rounded-lg bg-transparent text-[var(--ink)] hover:bg-[var(--surface)] focus:bg-[var(--surface)]'
+                        }`}
+                      />
+                    );
+                  })()}
                 </div>
 
                 <button

@@ -8,6 +8,10 @@ import {
   WidgetType,
 } from '@codemirror/view';
 import { parseWikilinkInner, sanitizeExternalUrl } from './wikilink';
+import {
+  findMarkdownTableBlocks,
+  type ParsedMarkdownTable,
+} from './markdownTable';
 
 export interface BaseEmbedMountInfo {
   id: string;
@@ -24,27 +28,55 @@ export interface LivePreviewCallbacks {
 
 class CheckboxWidget extends WidgetType {
   constructor(
-    private readonly checked: boolean,
+    private readonly statusChar: string,
     private readonly fromPos: number,
   ) {
     super();
   }
 
   eq(other: CheckboxWidget): boolean {
-    return this.checked === other.checked && this.fromPos === other.fromPos;
+    return this.statusChar === other.statusChar && this.fromPos === other.fromPos;
   }
 
   toDOM(view: EditorView): HTMLElement {
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = this.checked ? 'cm-lp-checkbox cm-lp-checkbox-checked' : 'cm-lp-checkbox';
-    btn.setAttribute('aria-pressed', String(this.checked));
-    btn.setAttribute('aria-label', this.checked ? '완료됨' : '미완료');
-    btn.textContent = this.checked ? '✓' : '';
+    const lower = this.statusChar.toLowerCase();
+    const isChecked = lower === 'x';
+
+    let cls = 'cm-lp-checkbox';
+    let glyph = '';
+    if (isChecked) {
+      cls += ' cm-lp-checkbox-checked';
+      glyph = '✓';
+    } else if (this.statusChar === '/') {
+      cls += ' cm-lp-checkbox-progress';
+      glyph = '◐';
+    } else if (this.statusChar === '>') {
+      cls += ' cm-lp-checkbox-forward';
+      glyph = '→';
+    } else if (this.statusChar === '-') {
+      cls += ' cm-lp-checkbox-cancel';
+      glyph = '–';
+    } else if (this.statusChar === '!') {
+      cls += ' cm-lp-checkbox-important';
+      glyph = '!';
+    } else if (this.statusChar === '?') {
+      cls += ' cm-lp-checkbox-question';
+      glyph = '?';
+    } else if (this.statusChar === 'i') {
+      cls += ' cm-lp-checkbox-info';
+      glyph = 'i';
+    }
+
+    btn.className = cls;
+    btn.setAttribute('aria-pressed', String(isChecked));
+    btn.setAttribute('aria-label', isChecked ? '완료됨' : `상태: ${this.statusChar}`);
+    btn.textContent = glyph;
     btn.addEventListener('mousedown', (e) => {
       e.preventDefault();
       e.stopPropagation();
-      const next = this.checked ? '[ ]' : '[x]';
+      const next = isChecked ? '[ ]' : '[x]';
       view.dispatch({
         changes: { from: this.fromPos, to: this.fromPos + 3, insert: next },
       });
@@ -216,10 +248,10 @@ function buildLivePreviewDecorations(
 
       let contentOffset = 0;
 
-      // Headings
+      // Headings (H1..H6 color-coded per heading-title-colors.css)
       const headingMatch = text.match(/^(#{1,6})(\s+)/);
       if (headingMatch) {
-        const level = Math.min(4, headingMatch[1].length);
+        const level = Math.min(6, headingMatch[1].length);
         decos.push({
           from: line.from,
           to: line.from,
@@ -267,11 +299,13 @@ function buildLivePreviewDecorations(
         }
       }
 
-      // Task checkbox (`- [ ] ` or `- [x] `) — interactive even on active line!
-      const taskMatch = text.match(/^(\s*[-*+]\s+)(\[([ xX])\])(\s*)/);
+      // Task checkbox (`- [ ] `, `- [x] `, plus custom `[/]`, `[>]`, `[-]`, `[!]`, `[?]`, `[i]`)
+      const taskMatch = text.match(/^(\s*[-*+]\s+)(\[([ xX/>\-!?i])\])(\s*)/);
       if (taskMatch) {
         const prefixLen = taskMatch[1].length;
-        const checked = taskMatch[3].toLowerCase() === 'x';
+        const statusChar = taskMatch[3];
+        const checked = statusChar.toLowerCase() === 'x';
+        const cancelled = statusChar === '-';
         const bracketStart = line.from + prefixLen;
         contentOffset = Math.max(contentOffset, prefixLen + 3);
 
@@ -281,15 +315,17 @@ function buildLivePreviewDecorations(
             to: bracketStart + 3,
             isLine: false,
             deco: Decoration.replace({
-              widget: new CheckboxWidget(checked, bracketStart),
+              widget: new CheckboxWidget(statusChar, bracketStart),
             }),
           });
-          if (checked && line.from + contentOffset < line.to) {
+          if ((checked || cancelled) && line.from + contentOffset < line.to) {
             decos.push({
               from: line.from + contentOffset,
               to: line.to,
               isLine: false,
-              deco: Decoration.mark({ class: 'cm-lp-task-done' }),
+              deco: Decoration.mark({
+                class: cancelled ? 'cm-lp-task-cancel' : 'cm-lp-task-done',
+              }),
             });
           }
         } else {
@@ -395,6 +431,27 @@ function buildLivePreviewDecorations(
               deco: Decoration.mark({ class: 'cm-lp-code' }),
             });
             decos.push({ from: end - 1, to: end, isLine: false, deco: Decoration.replace({}) });
+          },
+        });
+      }
+
+      // 3.5. Highlight `==text==` (heading-title-colors.css warm yellow highlight)
+      for (const m of scanText.matchAll(/==([^=\n]+)==/g)) {
+        if (m.index === undefined) continue;
+        const start = line.from + contentOffset + m.index;
+        const end = start + m[0].length;
+        inlineMatches.push({
+          start,
+          end,
+          apply: () => {
+            decos.push({ from: start, to: start + 2, isLine: false, deco: Decoration.replace({}) });
+            decos.push({
+              from: start + 2,
+              to: end - 2,
+              isLine: false,
+              deco: Decoration.mark({ class: 'cm-lp-highlight' }),
+            });
+            decos.push({ from: end - 2, to: end, isLine: false, deco: Decoration.replace({}) });
           },
         });
       }
@@ -511,7 +568,201 @@ class BaseEmbedWidget extends WidgetType {
 
 const STANDALONE_BASE_EMBED_RE = /^\s*!\[\[([^\]]+\.base(?:#[^\]|]+)?(?:\|[^\]]+)?)\]\]\s*$/;
 
-function buildBaseEmbedDecorations(
+const TABLE_CELL_INLINE_RE =
+  /(<br\s*\/?>|`[^`]+`|\[\[[^\]]+\]\]|\[[^\]]+\]\([^)]+\)|==[^=\n]+==|\*\*[^*]+\*\*|~~[^~]+~~|\*[^*\s][^*]*\*)/gi;
+
+function appendFormattedCellContent(
+  parent: HTMLElement,
+  rawText: string,
+  onWikilinkClick: (targetPath: string, newTab: boolean) => void,
+) {
+  let lastIdx = 0;
+  TABLE_CELL_INLINE_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = TABLE_CELL_INLINE_RE.exec(rawText)) !== null) {
+    if (match.index > lastIdx) {
+      parent.appendChild(document.createTextNode(rawText.slice(lastIdx, match.index)));
+    }
+    const token = match[0];
+
+    if (/^<br\s*\/?>$/i.test(token)) {
+      parent.appendChild(document.createElement('br'));
+    } else if (token.startsWith('`') && token.endsWith('`')) {
+      const code = document.createElement('code');
+      code.className = 'cm-lp-code';
+      code.textContent = token.slice(1, -1);
+      parent.appendChild(code);
+    } else if (token.startsWith('[[') && token.endsWith(']]')) {
+      const parsed = parseWikilinkInner(token.slice(2, -2), false);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'cm-lp-wikilink';
+      btn.textContent = parsed.alias;
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        onWikilinkClick(parsed.targetPath, e.metaKey || e.ctrlKey);
+      });
+      parent.appendChild(btn);
+    } else if (token.startsWith('[') && token.includes('](') && token.endsWith(')')) {
+      const sep = token.indexOf('](');
+      const label = token.slice(1, sep);
+      const rawUrl = token.slice(sep + 2, -1);
+      const safe = sanitizeExternalUrl(rawUrl);
+      if (safe) {
+        const a = document.createElement('a');
+        a.className = 'cm-lp-extlink';
+        a.href = safe;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.textContent = `${label} ↗`;
+        a.addEventListener('click', (e) => e.stopPropagation());
+        parent.appendChild(a);
+      } else {
+        parent.appendChild(document.createTextNode(label));
+      }
+    } else if (token.startsWith('==') && token.endsWith('==')) {
+      const mark = document.createElement('mark');
+      mark.className = 'cm-lp-highlight';
+      mark.textContent = token.slice(2, -2);
+      parent.appendChild(mark);
+    } else if (token.startsWith('**') && token.endsWith('**')) {
+      const strong = document.createElement('strong');
+      strong.className = 'cm-lp-strong';
+      strong.textContent = token.slice(2, -2);
+      parent.appendChild(strong);
+    } else if (token.startsWith('~~') && token.endsWith('~~')) {
+      const del = document.createElement('del');
+      del.className = 'cm-lp-del';
+      del.textContent = token.slice(2, -2);
+      parent.appendChild(del);
+    } else if (token.startsWith('*') && token.endsWith('*')) {
+      const em = document.createElement('em');
+      em.textContent = token.slice(1, -1);
+      parent.appendChild(em);
+    } else {
+      parent.appendChild(document.createTextNode(token));
+    }
+
+    lastIdx = match.index + token.length;
+  }
+
+  if (lastIdx < rawText.length) {
+    parent.appendChild(document.createTextNode(rawText.slice(lastIdx)));
+  }
+}
+
+class MarkdownTableWidget extends WidgetType {
+  private readonly signature: string;
+
+  constructor(
+    private readonly table: ParsedMarkdownTable,
+    private readonly onWikilinkClick: (targetPath: string, newTab: boolean) => void,
+  ) {
+    super();
+    this.signature = JSON.stringify([
+      table.startLine,
+      table.endLine,
+      table.headers,
+      table.alignments,
+      table.rows,
+    ]);
+  }
+
+  eq(other: MarkdownTableWidget): boolean {
+    return this.signature === other.signature;
+  }
+
+  toDOM(view: EditorView): HTMLElement {
+    const outer = document.createElement('div');
+    outer.className = 'cm-lp-table-wrap';
+    outer.setAttribute('contenteditable', 'false');
+
+    const focusSourceLine = (lineNum: number) => {
+      const clamped = Math.max(1, Math.min(lineNum, view.state.doc.lines));
+      const pos = view.state.doc.line(clamped).from;
+      view.dispatch({
+        selection: { anchor: pos },
+      });
+      view.focus();
+    };
+
+    // Subtle header bar with row count + tap-to-edit button
+    const bar = document.createElement('div');
+    bar.className = 'cm-lp-table-bar';
+
+    const meta = document.createElement('span');
+    meta.className = 'cm-lp-table-meta';
+    meta.textContent = `표 · ${this.table.rows.length}행`;
+
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'cm-lp-table-edit-btn';
+    editBtn.textContent = '편집';
+    editBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      focusSourceLine(this.table.startLine);
+    });
+
+    bar.appendChild(meta);
+    bar.appendChild(editBtn);
+    outer.appendChild(bar);
+
+    const scroller = document.createElement('div');
+    scroller.className = 'cm-lp-table-scroll';
+    scroller.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
+
+    const tableEl = document.createElement('table');
+    tableEl.className = 'cm-lp-table';
+
+    const thead = document.createElement('thead');
+    const headTr = document.createElement('tr');
+    this.table.headers.forEach((cellText, ci) => {
+      const th = document.createElement('th');
+      th.style.textAlign = this.table.alignments[ci] ?? 'left';
+      appendFormattedCellContent(th, cellText, this.onWikilinkClick);
+      headTr.appendChild(th);
+    });
+    thead.appendChild(headTr);
+    tableEl.appendChild(thead);
+
+    const tbody = document.createElement('tbody');
+    this.table.rows.forEach((rowCells, ri) => {
+      const tr = document.createElement('tr');
+      const sourceLine = this.table.startLine + 2 + ri;
+      rowCells.forEach((cellText, ci) => {
+        const td = document.createElement('td');
+        td.style.textAlign = this.table.alignments[ci] ?? 'left';
+        appendFormattedCellContent(td, cellText, this.onWikilinkClick);
+        td.addEventListener('dblclick', (e) => {
+          e.stopPropagation();
+          focusSourceLine(sourceLine);
+        });
+        tr.appendChild(td);
+      });
+      tbody.appendChild(tr);
+    });
+    tableEl.appendChild(tbody);
+
+    scroller.appendChild(tableEl);
+    outer.appendChild(scroller);
+    return outer;
+  }
+
+  ignoreEvent(): boolean {
+    return true;
+  }
+}
+
+interface PendingBlockWidget {
+  from: number;
+  to: number;
+  deco: Decoration;
+}
+
+function buildBlockWidgetDecorations(
   state: EditorState,
   callbacks: LivePreviewCallbacks,
 ): DecorationSet {
@@ -523,7 +774,9 @@ function buildBaseEmbedDecorations(
     for (let l = startLine; l <= endLine; l++) activeLines.add(l);
   }
 
-  const builder = new RangeSetBuilder<Decoration>();
+  const widgets: PendingBlockWidget[] = [];
+
+  // 1. Standalone `.base` embed blocks
   for (let ln = 1; ln <= doc.lines; ln++) {
     if (activeLines.has(ln)) continue;
     const line = doc.line(ln);
@@ -531,10 +784,10 @@ function buildBaseEmbedDecorations(
     if (!m) continue;
     const parsed = parseWikilinkInner(m[1], true);
     if (!parsed.targetPath.toLowerCase().endsWith('.base')) continue;
-    builder.add(
-      line.from,
-      line.to,
-      Decoration.replace({
+    widgets.push({
+      from: line.from,
+      to: line.to,
+      deco: Decoration.replace({
         widget: new BaseEmbedWidget(
           parsed.targetPath,
           parsed.subpath,
@@ -544,35 +797,76 @@ function buildBaseEmbedDecorations(
         ),
         block: true,
       }),
-    );
+    });
+  }
+
+  // 2. GFM Markdown table blocks
+  const tables = findMarkdownTableBlocks(doc.lines, (ln) => doc.line(ln).text);
+  for (const tbl of tables) {
+    let cursorInside = false;
+    for (const activeLn of activeLines) {
+      if (activeLn >= tbl.startLine && activeLn <= tbl.endLine) {
+        cursorInside = true;
+        break;
+      }
+    }
+    if (cursorInside) continue;
+    const from = doc.line(tbl.startLine).from;
+    const to = doc.line(tbl.endLine).to;
+    widgets.push({
+      from,
+      to,
+      deco: Decoration.replace({
+        widget: new MarkdownTableWidget(tbl, callbacks.onWikilinkClick),
+        block: true,
+      }),
+    });
+  }
+
+  widgets.sort((a, b) => a.from - b.from || a.to - b.to);
+
+  const builder = new RangeSetBuilder<Decoration>();
+  let lastTo = -1;
+  for (const w of widgets) {
+    if (w.from < lastTo) continue;
+    builder.add(w.from, w.to, w.deco);
+    lastTo = w.to;
   }
   return builder.finish();
 }
 
 export function createLivePreviewExtension(callbacks: LivePreviewCallbacks): Extension {
-  const baseEmbedField = StateField.define<DecorationSet>({
+  const blockWidgetField = StateField.define<DecorationSet>({
     create(state) {
-      return buildBaseEmbedDecorations(state, callbacks);
+      return buildBlockWidgetDecorations(state, callbacks);
     },
     update(prev, tr) {
       const state = tr.state;
+      const touchesBlockLine = (s: EditorState) => {
+        for (const range of s.selection.ranges) {
+          const startLine = s.doc.lineAt(range.from).number;
+          const endLine = s.doc.lineAt(range.to).number;
+          for (let ln = startLine; ln <= endLine; ln++) {
+            const txt = s.doc.line(ln).text;
+            if (txt.includes('|') || STANDALONE_BASE_EMBED_RE.test(txt)) return true;
+          }
+        }
+        return false;
+      };
+
       if (tr.docChanged) {
-        return buildBaseEmbedDecorations(state, callbacks);
+        if (
+          tr.isUserEvent('input.type.compose') &&
+          !touchesBlockLine(tr.startState) &&
+          !touchesBlockLine(state)
+        ) {
+          return prev.map(tr.changes);
+        }
+        return buildBlockWidgetDecorations(state, callbacks);
       }
       if (tr.selection) {
-        // Only rebuild block widgets when old or new selection touches a `.base` embed line
-        const touchesBase = (s: EditorState) => {
-          for (const range of s.selection.ranges) {
-            const startLine = s.doc.lineAt(range.from).number;
-            const endLine = s.doc.lineAt(range.to).number;
-            for (let ln = startLine; ln <= endLine; ln++) {
-              if (STANDALONE_BASE_EMBED_RE.test(s.doc.line(ln).text)) return true;
-            }
-          }
-          return false;
-        };
-        if (touchesBase(tr.startState) || touchesBase(state)) {
-          return buildBaseEmbedDecorations(state, callbacks);
+        if (touchesBlockLine(tr.startState) || touchesBlockLine(state)) {
+          return buildBlockWidgetDecorations(state, callbacks);
         }
       }
       return prev;
@@ -619,5 +913,5 @@ export function createLivePreviewExtension(callbacks: LivePreviewCallbacks): Ext
     },
   );
 
-  return [baseEmbedField, inlinePlugin];
+  return [blockWidgetField, inlinePlugin];
 }

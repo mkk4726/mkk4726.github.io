@@ -6,6 +6,15 @@ import {
   parseDelimitedText,
 } from '../fileViewer';
 import {
+  findMarkdownTableBlocks,
+  splitMarkdownTableRow,
+} from '../markdownTable';
+import {
+  getFolderAccentColor,
+  getNorthStarColor,
+  getPropertyPillStyle,
+} from '../obsidianTheme';
+import {
   appendQuickLogEntry,
   buildDailyNoteTemplate,
   toggleCheckboxAtLine,
@@ -371,5 +380,73 @@ describe('fileViewer (sandboxed HTML & delimited parser)', () => {
       ['런던 패스', '빅벤, 타워브릿지 "필수"', '£95'],
       ['유로스타', '예약완료', '€70'],
     ]);
+  });
+});
+
+describe('markdownTable (GFM table parser for Live Preview)', () => {
+  it('preserves pipes inside wikilinks and inline code when splitting cells', () => {
+    const row = '| [[영국여행/예약/유로스타|유로스타]] | `a | b` | £70 \\| 확정 |';
+    expect(splitMarkdownTableRow(row)).toEqual([
+      '[[영국여행/예약/유로스타|유로스타]]',
+      '`a | b`',
+      '£70 | 확정',
+    ]);
+  });
+
+  it('finds GFM table blocks with alignments while ignoring code fences', () => {
+    const lines = [
+      '# 일정',
+      '| 날짜 | 일정 | 비용 |',
+      '| :--- | :---: | ---: |',
+      '| 12-12 | [[런던/빅벤|빅벤]] | £25 |',
+      '| 12-13 | 타워브릿지 | £12 |',
+      '',
+      '```markdown',
+      '| fake | table |',
+      '| --- | --- |',
+      '| x | y |',
+      '```',
+    ];
+    const tables = findMarkdownTableBlocks(lines.length, (ln) => lines[ln - 1]);
+    expect(tables).toHaveLength(1);
+    expect(tables[0].startLine).toBe(2);
+    expect(tables[0].endLine).toBe(5);
+    expect(tables[0].headers).toEqual(['날짜', '일정', '비용']);
+    expect(tables[0].alignments).toEqual(['left', 'center', 'right']);
+    expect(tables[0].rows).toEqual([
+      ['12-12', '[[런던/빅벤|빅벤]]', '£25'],
+      ['12-13', '타워브릿지', '£12'],
+    ]);
+  });
+});
+
+describe('obsidianTheme (vault CSS snippet fidelity)', () => {
+  it('resolves North Star swimlane color with strongest-priority override', () => {
+    expect(getNorthStarColor('[[Atomic Habits]]')).toBe('#8a8a8a');
+    expect(getNorthStarColor('[[Atomic Habits]], [[Building expertise]]')).toBe('#3b82d6');
+    expect(getNorthStarColor('[[To make successful career path]]')).toBe('#7c6bd6');
+    expect(getNorthStarColor('건강한 몸 만들기')).toBe('#e0524b');
+    expect(getNorthStarColor('미분류')).toBeNull();
+  });
+
+  it('resolves folder accents including Development sub-area overrides', () => {
+    expect(getFolderAccentColor('Career/Projects')).toBe('#7c6bd6');
+    expect(getFolderAccentColor('Core/Notes')).toBe('#3b82d6');
+    expect(getFolderAccentColor('Development/일반')).toBe('#3fa66b');
+    expect(getFolderAccentColor('Development/English/Vocab')).toBe('#2bb3b1');
+    expect(getFolderAccentColor('Development/운동/루틴')).toBe('#e0524b');
+    expect(getFolderAccentColor('Guitar/Tabs')).toBe('#e8893a');
+    expect(getFolderAccentColor('Wealth/ETF')).toBe('#d4a72c');
+  });
+
+  it('returns status, priority, 목표반영, and 몰입도 pill colors', () => {
+    expect(getPropertyPillStyle('상태', 'In Progress')?.color).toBe('#e8893a');
+    expect(getPropertyPillStyle('상태', 'Done')?.color).toBe('#3fa66b');
+    expect(getPropertyPillStyle('상태', 'Not Started')?.color).toBe('#3b82d6');
+    expect(getPropertyPillStyle('상태', 'Not started')?.color).toBe('var(--muted)');
+    expect(getPropertyPillStyle('우선순위', '0')?.color).toBe('#e0524b');
+    expect(getPropertyPillStyle('목표반영', '반영 완료')?.color).toBe('#3fa66b');
+    expect(getPropertyPillStyle('몰입도', '5')?.color).toBe('#3fa66b');
+    expect(getPropertyPillStyle('작성일', '2026-12-11')).toBeNull();
   });
 });

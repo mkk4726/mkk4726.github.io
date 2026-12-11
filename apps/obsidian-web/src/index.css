@@ -12,6 +12,25 @@
   --accent-soft: rgba(124, 58, 237, 0.12);
   --trip: #0d7a53;
   --success: #15803d;
+  /* Owner Obsidian CSS snippet palette (heading-title-colors.css & reading-polish.css) */
+  --heading-title-bg: #fff3bf;
+  --heading-h1-bg: #ffe3e3;
+  --heading-h2-bg: #e7f5ff;
+  --heading-h3-bg: #ebfbee;
+  --heading-h4-bg: #fff4e6;
+  --heading-h5-bg: #f3f0ff;
+  --heading-h6-bg: #e6fcf5;
+  --heading-title-text: #1f1f1f;
+  --heading-block-text: #1f1f1f;
+  --quote-border: #a78bfa;
+  --table-header-bg: #edf2ff;
+  --table-row-alt-bg: #f8f9fa;
+  --list-marker-color: #4b5563;
+  --highlight-bg: #fff3bf;
+  --highlight-text: #1f1f1f;
+  --highlight-border: #ffd43b;
+  --highlight-marker: #a16207;
+  --ext-link: #1c9b99;
   color-scheme: light;
 }
 
@@ -28,6 +47,24 @@
     --accent-soft: rgba(168, 130, 255, 0.16);
     --trip: #2eb884;
     --success: #34d399;
+    --heading-title-bg: #3b2f00;
+    --heading-h1-bg: #4a1f24;
+    --heading-h2-bg: #123047;
+    --heading-h3-bg: #12351f;
+    --heading-h4-bg: #3b2a12;
+    --heading-h5-bg: #251f3f;
+    --heading-h6-bg: #10342c;
+    --heading-title-text: #f8f9fa;
+    --heading-block-text: #f8f9fa;
+    --quote-border: #a78bfa;
+    --table-header-bg: #1c2540;
+    --table-row-alt-bg: #15191f;
+    --list-marker-color: #d1d5db;
+    --highlight-bg: #4a3a10;
+    --highlight-text: #fff7d6;
+    --highlight-border: #f59f00;
+    --highlight-marker: #ffd43b;
+    --ext-link: #2bb3b1;
     color-scheme: dark;
   }
 }
@@ -44,6 +81,24 @@
   --accent-soft: rgba(168, 130, 255, 0.16);
   --trip: #2eb884;
   --success: #34d399;
+  --heading-title-bg: #3b2f00;
+  --heading-h1-bg: #4a1f24;
+  --heading-h2-bg: #123047;
+  --heading-h3-bg: #12351f;
+  --heading-h4-bg: #3b2a12;
+  --heading-h5-bg: #251f3f;
+  --heading-h6-bg: #10342c;
+  --heading-title-text: #f8f9fa;
+  --heading-block-text: #f8f9fa;
+  --quote-border: #a78bfa;
+  --table-header-bg: #1c2540;
+  --table-row-alt-bg: #15191f;
+  --list-marker-color: #d1d5db;
+  --highlight-bg: #4a3a10;
+  --highlight-text: #fff7d6;
+  --highlight-border: #f59f00;
+  --highlight-marker: #ffd43b;
+  --ext-link: #2bb3b1;
   color-scheme: dark;
 }
 
@@ -107,48 +162,188 @@ body,
   overflow: hidden;
   contain: layout style;
 }
+
+.obsidian-cm-host .cm-lp-table-wrap {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  margin: 10px 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  overflow: hidden;
+  contain: layout style;
+}
+
+.obsidian-cm-host .cm-lp-table-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-subtle);
+}
+
+.obsidian-cm-host .cm-lp-table-meta {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.obsidian-cm-host .cm-lp-table-edit-btn {
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.obsidian-cm-host .cm-lp-table-edit-btn:active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.obsidian-cm-host .cm-lp-table-scroll {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.obsidian-cm-host .cm-lp-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  line-height: 1.5;
+  background: var(--bg);
+}
+
+.obsidian-cm-host .cm-lp-table th {
+  white-space: nowrap;
+  padding: 8px 11px;
+  border-bottom: 1px solid var(--border);
+  background: var(--table-header-bg);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.obsidian-cm-host .cm-lp-table td {
+  min-width: 72px;
+  padding: 8px 11px;
+  border-bottom: 1px solid var(--border);
+  color: var(--ink);
+  vertical-align: top;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+
+.obsidian-cm-host .cm-lp-table tbody tr:nth-child(even) {
+  background: var(--table-row-alt-bg);
+}
+
+.obsidian-cm-host .cm-lp-table tbody tr:last-child td {
+  border-bottom: none;
+}
+/* Owner Obsidian `.inline-title` warm yellow pill */
+.vp-inline-title {
+  display: inline-block;
+  width: fit-content;
+  max-width: 100%;
+  padding: 0.16em 0.42em;
+  border-radius: 8px;
+  color: var(--heading-title-text);
+  background-color: var(--heading-title-bg);
+}
+
+.obsidian-cm-host .cm-lp-h1,
+.obsidian-cm-host .cm-lp-h2,
+.obsidian-cm-host .cm-lp-h3,
+.obsidian-cm-host .cm-lp-h4,
+.obsidian-cm-host .cm-lp-h5,
+.obsidian-cm-host .cm-lp-h6 {
+  width: fit-content;
+  max-width: 100%;
+  padding: 0.12em 0.38em !important;
+  margin-top: 0.45em;
+  margin-bottom: 0.2em;
+  border-radius: 7px;
+  color: var(--heading-block-text);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
 .obsidian-cm-host .cm-lp-h1 {
   font-size: 1.55em;
   font-weight: 700;
   line-height: 1.35;
-  padding-top: 0.55em;
-  padding-bottom: 0.18em;
   letter-spacing: -0.02em;
+  background-color: var(--heading-h1-bg);
 }
 
 .obsidian-cm-host .cm-lp-h2 {
-  font-size: 1.25em;
+  font-size: 1.32em;
   font-weight: 700;
-  line-height: 1.4;
-  padding-top: 0.65em;
-  padding-bottom: 0.2em;
-  border-bottom: 1px solid var(--border);
-  margin-bottom: 0.25em;
+  line-height: 1.38;
+  background-color: var(--heading-h2-bg);
 }
 
 .obsidian-cm-host .cm-lp-h3 {
-  font-size: 1.08em;
+  font-size: 1.16em;
   font-weight: 600;
-  line-height: 1.45;
-  padding-top: 0.45em;
+  line-height: 1.42;
+  background-color: var(--heading-h3-bg);
 }
 
 .obsidian-cm-host .cm-lp-h4 {
+  font-size: 1.05em;
+  font-weight: 600;
+  background-color: var(--heading-h4-bg);
+}
+
+.obsidian-cm-host .cm-lp-h5 {
   font-size: 0.98em;
   font-weight: 600;
-  color: var(--muted);
-  padding-top: 0.35em;
+  background-color: var(--heading-h5-bg);
+}
+
+.obsidian-cm-host .cm-lp-h6 {
+  font-size: 0.94em;
+  font-weight: 600;
+  background-color: var(--heading-h6-bg);
 }
 
 .obsidian-cm-host .cm-lp-syntax {
-  color: var(--muted);
-  opacity: 0.7;
+  color: var(--highlight-marker);
+  opacity: 0.72;
   font-family: "IBM Plex Mono", ui-monospace, monospace;
   font-size: 0.85em;
 }
 
 .obsidian-cm-host .cm-lp-strong {
+  color: var(--highlight-text);
   font-weight: 700;
+  background-color: var(--highlight-bg);
+  padding: 0.05em 0.16em;
+  border-radius: 4px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.obsidian-cm-host .cm-lp-highlight {
+  padding: 0.04em 0.2em;
+  border-radius: 4px;
+  border-bottom: 2px solid var(--highlight-border);
+  color: var(--highlight-text);
+  background-color: var(--highlight-bg);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
 }
 
 .obsidian-cm-host .cm-lp-del {
@@ -182,10 +377,11 @@ body,
 }
 
 .obsidian-cm-host .cm-lp-quote {
-  border-left: 3px solid var(--accent);
-  background: var(--surface-subtle);
+  border-left: 4px solid var(--quote-border);
+  border-radius: 6px;
+  background: transparent;
   padding-left: 0.85em;
-  color: var(--muted);
+  color: var(--ink);
 }
 
 .obsidian-cm-host .cm-lp-callout-head {
@@ -234,7 +430,50 @@ body,
   border-color: var(--accent);
 }
 
+.obsidian-cm-host .cm-lp-checkbox-progress {
+  border-color: #e8893a;
+  background: rgba(232, 137, 58, 0.18);
+  color: #e8893a;
+}
+
+.obsidian-cm-host .cm-lp-checkbox-forward {
+  border-color: #3b82d6;
+  background: rgba(59, 130, 214, 0.18);
+  color: #3b82d6;
+}
+
+.obsidian-cm-host .cm-lp-checkbox-cancel {
+  border-color: var(--muted);
+  background: rgba(138, 138, 138, 0.16);
+  color: var(--muted);
+}
+
+.obsidian-cm-host .cm-lp-checkbox-important {
+  border-color: #e0524b;
+  background: rgba(224, 82, 75, 0.2);
+  color: #e0524b;
+}
+
+.obsidian-cm-host .cm-lp-checkbox-question {
+  border-color: #7c6bd6;
+  background: rgba(124, 107, 214, 0.2);
+  color: #7c6bd6;
+}
+
+.obsidian-cm-host .cm-lp-checkbox-info {
+  border-color: #2bb3b1;
+  background: rgba(43, 179, 177, 0.2);
+  color: #2bb3b1;
+}
+
 .obsidian-cm-host .cm-lp-task-done {
+  opacity: 0.64;
+  text-decoration: line-through;
+  color: var(--muted);
+}
+
+.obsidian-cm-host .cm-lp-task-cancel {
+  opacity: 0.55;
   text-decoration: line-through;
   color: var(--muted);
 }
@@ -243,7 +482,7 @@ body,
   display: inline-block;
   width: 14px;
   text-align: center;
-  color: var(--muted);
+  color: var(--list-marker-color);
   font-weight: 700;
 }
 
@@ -275,13 +514,13 @@ body,
 }
 
 .obsidian-cm-host .cm-lp-extlink {
-  color: var(--accent);
+  color: var(--ext-link);
   text-decoration: underline;
-  text-underline-offset: 2px;
+  text-underline-offset: 3px;
 }
 
 /* ============================================================
-   Reading View Markdown Typography
+   Reading View Markdown Typography (mirrors heading-title-colors.css)
    ============================================================ */
 .md-prose {
   font-size: 15px;
@@ -295,28 +534,100 @@ body,
   margin-top: 0;
 }
 
+.md-prose h1,
+.md-prose h2,
+.md-prose h3,
+.md-prose h4,
+.md-prose h5,
+.md-prose h6 {
+  width: fit-content;
+  max-width: 100%;
+  padding: 0.14em 0.38em;
+  border-radius: 7px;
+  color: var(--heading-block-text);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
 .md-prose h1 {
-  font-size: 1.45rem;
+  font-size: 1.5rem;
   font-weight: 700;
-  line-height: 1.3;
-  margin: 1.4rem 0 0.6rem;
+  line-height: 1.32;
+  margin: 1.35rem 0 0.6rem;
   letter-spacing: -0.015em;
+  background-color: var(--heading-h1-bg);
 }
 
 .md-prose h2 {
-  font-size: 1.15rem;
+  font-size: 1.25rem;
   font-weight: 700;
   line-height: 1.35;
-  margin: 1.6rem 0 0.6rem;
-  padding-bottom: 0.35rem;
-  border-bottom: 1px solid var(--border);
+  margin: 1.45rem 0 0.55rem;
+  background-color: var(--heading-h2-bg);
 }
 
 .md-prose h3 {
-  font-size: 1rem;
+  font-size: 1.1rem;
   font-weight: 600;
   line-height: 1.4;
-  margin: 1.2rem 0 0.45rem;
+  margin: 1.15rem 0 0.45rem;
+  background-color: var(--heading-h3-bg);
+}
+
+.md-prose h4 {
+  font-size: 1rem;
+  font-weight: 600;
+  margin: 1rem 0 0.4rem;
+  background-color: var(--heading-h4-bg);
+}
+
+.md-prose h5 {
+  font-size: 0.95rem;
+  font-weight: 600;
+  margin: 0.9rem 0 0.35rem;
+  background-color: var(--heading-h5-bg);
+}
+
+.md-prose h6 {
+  font-size: 0.9rem;
+  font-weight: 600;
+  margin: 0.85rem 0 0.35rem;
+  background-color: var(--heading-h6-bg);
+}
+
+.md-prose strong {
+  color: var(--highlight-text);
+  font-weight: 700;
+  background-color: var(--highlight-bg);
+  padding: 0.05em 0.16em;
+  border-radius: 4px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.md-prose mark {
+  padding: 0.04em 0.2em;
+  border-radius: 4px;
+  border-bottom: 2px solid var(--highlight-border);
+  color: var(--highlight-text);
+  background-color: var(--highlight-bg);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.md-prose mark strong,
+.md-prose strong:has(mark) {
+  background-color: transparent;
+  padding: 0;
+  border-radius: 0;
+}
+
+.md-prose em {
+  color: var(--highlight-text);
+}
+
+.md-prose a.md-ext-link {
+  color: var(--ext-link);
 }
 
 .md-prose p {
@@ -363,11 +674,11 @@ body,
 
 .md-prose blockquote {
   margin: 0.85rem 0;
-  padding: 0.5rem 0.9rem;
-  border-left: 3px solid var(--accent);
-  background: var(--surface-subtle);
-  border-radius: 0 8px 8px 0;
-  color: var(--muted);
+  padding: 0.6rem 0.95rem;
+  border-left: 4px solid var(--quote-border);
+  background: transparent;
+  border-radius: 8px;
+  color: var(--ink);
   font-size: 14px;
 }
 

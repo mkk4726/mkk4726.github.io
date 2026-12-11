@@ -19,6 +19,7 @@ import {
 import type { LeftSidebarTab, TreeEntry } from '../types';
 import { useVault } from '../hooks/useVault';
 import { collectTagsFromNotes, type TagSummary } from '../lib/obsidianMeta';
+import { getFolderAccentColor } from '../lib/obsidianTheme';
 
 interface LeftSidebarProps {
   activePanel: LeftSidebarTab;
@@ -182,27 +183,62 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
       <div key={node.fullPath || '__root__'}>
         {sortedFolders.map((sub) => {
           const isOpen = Boolean(fileFilter.trim()) || expandedFolders.has(sub.fullPath);
+          const accent = getFolderAccentColor(sub.fullPath);
           return (
-            <div key={sub.fullPath}>
+            <div key={sub.fullPath} className={depth === 0 ? 'mt-1 first:mt-0' : undefined}>
               <button
                 type="button"
                 onClick={() => toggleFolder(sub.fullPath)}
-                style={{ paddingLeft: `${depth * 12 + 8}px` }}
-                className="flex w-full items-center gap-1.5 rounded-md py-1 pr-2 text-left text-xs font-medium text-[var(--ink)] hover:bg-[var(--surface-subtle)]"
+                style={{
+                  paddingLeft: '8px',
+                  backgroundColor:
+                    isOpen && accent
+                      ? `color-mix(in srgb, ${accent} ${depth === 0 ? 12 : 10}%, transparent)`
+                      : undefined,
+                  boxShadow:
+                    isOpen && accent && depth === 0 ? `inset 2.5px 0 0 ${accent}` : undefined,
+                }}
+                className={`flex w-full items-center gap-1.5 rounded-md py-1.5 pr-2 text-left text-xs transition-colors hover:bg-[var(--surface-subtle)] ${
+                  depth === 0 ? 'font-bold text-[var(--ink)]' : 'font-semibold text-[var(--ink)]/90'
+                }`}
               >
                 {isOpen ? (
-                  <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" />
+                  <ChevronDown
+                    style={accent ? { color: accent } : undefined}
+                    className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]"
+                  />
                 ) : (
-                  <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" />
+                  <ChevronRight
+                    style={accent ? { color: accent, opacity: 0.7 } : undefined}
+                    className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]"
+                  />
                 )}
                 {isOpen ? (
-                  <FolderOpen className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
+                  <FolderOpen
+                    style={accent ? { color: accent } : undefined}
+                    className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]"
+                  />
                 ) : (
-                  <Folder className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]" />
+                  <Folder
+                    style={accent ? { color: accent, opacity: 0.8 } : undefined}
+                    className="h-3.5 w-3.5 shrink-0 text-[var(--muted)]"
+                  />
                 )}
                 <span className="truncate">{sub.name}</span>
               </button>
-              {isOpen && renderFolder(sub, depth + 1)}
+              {isOpen && (
+                <div
+                  style={{
+                    marginLeft: '14px',
+                    paddingLeft: '6px',
+                    borderLeft: accent
+                      ? `1.5px solid color-mix(in srgb, ${accent} 32%, transparent)`
+                      : '1px solid var(--border)',
+                  }}
+                >
+                  {renderFolder(sub, depth + 1)}
+                </div>
+              )}
             </div>
           );
         })}
@@ -211,12 +247,21 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
           const isActive = activeTab?.path === file.path;
           const isCached = cachedNotePaths.has(file.path) || cachedAssetPaths.has(file.path);
           const isMd = file.ext === 'md';
+          const fileAccent = getFolderAccentColor(file.path);
           return (
             <button
               key={file.path}
               type="button"
               onClick={(e) => handleOpenEntry(file, e.metaKey || e.ctrlKey)}
-              style={{ paddingLeft: `${depth * 12 + 22}px` }}
+              style={{
+                paddingLeft: '10px',
+                ...(isActive && fileAccent
+                  ? {
+                      backgroundColor: `color-mix(in srgb, ${fileAccent} 18%, transparent)`,
+                      color: fileAccent,
+                    }
+                  : {}),
+              }}
               className={`flex w-full items-center gap-1.5 rounded-md py-1 pr-2 text-left text-xs transition-colors ${
                 isActive
                   ? 'bg-[var(--accent-soft)] font-semibold text-[var(--accent)]'

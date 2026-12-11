@@ -26,6 +26,7 @@ import {
 } from '../lib/baseEngine';
 import { extractWikilinkLabels, normalizeDateValue } from '../lib/frontmatter';
 import { parseWikilinkInner, resolveVaultTarget } from '../lib/wikilink';
+import { getNorthStarColor, getPropertyPillStyle } from '../lib/obsidianTheme';
 
 interface BaseViewProps {
   basePath: string;
@@ -241,15 +242,15 @@ export const BaseView: React.FC<BaseViewProps> = ({
     if (Array.isArray(val)) {
       return (
         <div className="flex flex-wrap gap-1">
-          {val.map((item, idx) => renderSingleToken(item, idx))}
+          {val.map((item, idx) => renderSingleToken(item, idx, propKey))}
         </div>
       );
     }
 
-    return renderSingleToken(val, 0);
+    return renderSingleToken(val, 0, propKey);
   };
 
-  const renderSingleToken = (val: unknown, idx: number): React.ReactNode => {
+  const renderSingleToken = (val: unknown, idx: number, propKey = ''): React.ReactNode => {
     const str = val instanceof Date ? val.toISOString().slice(0, 10) : String(val);
     const wlMatch = str.match(/^\[\[([^\]]+)\]\]$/);
     if (wlMatch) {
@@ -273,17 +274,15 @@ export const BaseView: React.FC<BaseViewProps> = ({
         </button>
       );
     }
-    if (['Done', 'In Progress', 'Not Started', 'Not started', 'Hold', '다 함', '하는 중'].includes(str)) {
-      const tone =
-        str === 'Done' || str === '다 함'
-          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-          : str === 'In Progress' || str === '하는 중'
-            ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
-            : str === 'Hold'
-              ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
-              : 'bg-[var(--surface-subtle)] text-[var(--muted)]';
+    const pillStyle =
+      getPropertyPillStyle(propKey, str) ?? getPropertyPillStyle('상태', str);
+    if (pillStyle) {
       return (
-        <span key={idx} className={`inline-block rounded px-1.5 py-0.5 text-[11px] font-medium ${tone}`}>
+        <span
+          key={idx}
+          style={{ backgroundColor: pillStyle.bg, color: pillStyle.color }}
+          className="inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold"
+        >
           {str}
         </span>
       );
@@ -427,15 +426,31 @@ export const BaseView: React.FC<BaseViewProps> = ({
               activeCols.includes(String(getRowPropertyValue(r, colProp) ?? '')),
             );
             if (laneFiltered.length === 0) return null;
+            const nsColor = getNorthStarColor(lane.key);
 
             return (
               <div
                 key={lane.key}
+                style={nsColor ? { borderLeftWidth: '4px', borderLeftColor: nsColor } : undefined}
                 className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg)]"
               >
                 {lane.label && (
-                  <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--surface-subtle)]/70 px-3 py-1.5 text-xs font-semibold text-[var(--ink)]">
-                    <span className="truncate">{lane.label}</span>
+                  <div
+                    style={
+                      nsColor
+                        ? {
+                            backgroundColor: `color-mix(in srgb, ${nsColor} 14%, transparent)`,
+                          }
+                        : undefined
+                    }
+                    className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--surface-subtle)]/70 px-3 py-1.5 text-xs font-semibold text-[var(--ink)]"
+                  >
+                    <span
+                      style={nsColor ? { color: nsColor } : undefined}
+                      className="truncate font-semibold"
+                    >
+                      {lane.label}
+                    </span>
                     <span className="font-mono text-[11px] font-normal text-[var(--muted)]">
                       {laneFiltered.length}
                     </span>
@@ -528,14 +543,31 @@ export const BaseView: React.FC<BaseViewProps> = ({
             모바일 리스트
           </button>
         </div>
-        {swimlanes.map((lane) => (
+        {swimlanes.map((lane) => {
+          const nsColor = getNorthStarColor(lane.key);
+          return (
           <div
             key={lane.key}
+            style={nsColor ? { borderLeftWidth: '4px', borderLeftColor: nsColor } : undefined}
             className="w-full min-w-0 max-w-full overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg)]/70"
           >
             {lane.label && (
-              <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--surface-subtle)]/70 px-3 py-1.5 text-xs font-semibold text-[var(--ink)]">
-                <span className="min-w-0 truncate">{lane.label}</span>
+              <div
+                style={
+                  nsColor
+                    ? {
+                        backgroundColor: `color-mix(in srgb, ${nsColor} 14%, transparent)`,
+                      }
+                    : undefined
+                }
+                className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--surface-subtle)]/70 px-3 py-1.5 text-xs font-semibold text-[var(--ink)]"
+              >
+                <span
+                  style={nsColor ? { color: nsColor } : undefined}
+                  className="min-w-0 truncate font-semibold"
+                >
+                  {lane.label}
+                </span>
                 <span className="shrink-0 font-mono text-[11px] font-normal text-[var(--muted)]">
                   {lane.rows.length}
                 </span>
@@ -637,7 +669,8 @@ export const BaseView: React.FC<BaseViewProps> = ({
               </div>
             </div>
           </div>
-        ))}
+          );
+        })}
       </div>
     );
   };
