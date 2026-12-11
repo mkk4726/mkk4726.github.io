@@ -1,0 +1,779 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import type {
+  CachedAsset,
+  CachedNote,
+  OfflinePackProgress,
+  PendingOp,
+  TabId,
+  TaskNoteItem,
+  ToastMessage,
+  TreeEntry,
+  VaultConfig,
+} from '../types';
+import { DEFAULT_CONFIG } from '../types';
+import {
+  clearVaultCaches,
+  db,
+  getLastSyncAt,
+  getPinnedPaths,
+  getRecentPaths,
+  loadConfig,
+  pushRecentPath,
+  saveConfig,
+  setPinnedPaths,
+} from '../lib/db';
+import {
+  downloadOfflinePack,
+  flushPendingOps,
+  loadBinaryAsset,
+  loadNote,
+  resolveConflict,
+  saveNoteOptimistic,
+  syncTreeMetadata,
+} from '../lib/syncEngine';
+import { buildSampleVault } from '../lib/sampleVault';
+import {
+  appendQuickLogEntry,
+  buildDailyNoteTemplate,
+  toggleCheckboxAtLine,
+} from '../lib/dailyTemplate';
+import {
+  extractWikilinkLabels,
+  normalizeDateValue,
+  parseFrontmatter,
+  updateFrontmatterScalar,
+} from '../lib/frontmatter';
+import { formatDateISO, formatTimeHHMM, getYearMonth } from '../lib/dates';
+
+interface VaultContextValue {
+  config: VaultConfig;
+  ready: boolean;
+  isConnected: boolean;
+  isOnline: boolean;
+  isSyncing: boolean;
+  lastSyncAt: number | null;
+  treeEntries: TreeEntry[];
+  cachedNotePaths: Set<string>;
+  cachedAssetPaths: Set<string>;
+  pendingOps: PendingOp[];
+  conflicts: PendingOp[];
+  pinnedPaths: string[];
+  recentPaths: string[];
+  offlinePack: OfflinePackProgress;
+  activeTab: TabId;
+  setActiveTab: (tab: TabId) => void;
+  activeNotePath: string | null;
+  noteHistory: string[];
+  openNote: (path: string) => void;
+  goBackNote: () => void;
+  closeNoteModal: () => void;
+  activeVoucher: TreeEntry | null;
+  openVoucher: (entry: TreeEntry) => void;
+  closeVoucher: () => void;
+  activeConflict: PendingOp | null;
+  setActiveConflict: (op: PendingOp | null) => void;
+  noteRevision: number;
+  toasts: ToastMessage[];
+  pushToast: (text: string, tone?: ToastMessage['tone']) => void;
+  updateConfig: (partial: Partial<VaultConfig>) => Promise<void>;
+  disconnectVault: () => Promise<void>;
+  getNote: (path: string, forceRemote?: boolean) => Promise<CachedNote | null>;
+  saveNote: (path: string, content: string, commitMessage?: string) => Promise<CachedNote>;
+  toggleCheckbox: (path: string, lineNumber: number) => Promise<CachedNote | null>;
+  getDailyNotePath: (dateISO: string) => string;
+  createDailyNote: (dateISO: string) => Promise<CachedNote>;
+  quickLogToday: (dateISO: string, text: string, withTimestamp: boolean) => Promise<CachedNote>;
+  getTasksForDate: (dateISO: string) => Promise<TaskNoteItem[]>;
+  updateTaskStatus: (taskPath: string, nextStatus: string) => Promise<void>;
+  getAsset: (entry: TreeEntry) => Promise<CachedAsset | null>;
+  togglePin: (path: string) => Promise<void>;
+  syncNow: (forceTree?: boolean) => Promise<void>;
+  startOfflinePack: (includeVouchers: boolean) => Promise<void>;
+  resolveConflictOp: (path: string, resolution: 'keep_local' | 'use_remote' | 'save_copy') => Promise<void>;
+  getCacheStats: () => Promise<{ notes: number; assets: number; assetBytes: number }>;
+  searchCachedContent: (query: string) => Promise<Array<{ path: string; snippet: string }>>;
+}
+
+const VaultContext = createContext<VaultContextValue | null>(null);
+
+export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [config, setConfig] = useState<VaultConfig>(DEFAULT_CONFIG);
+  const [ready, setReady] = useState(false);
+  const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [lastSyncAt, setLastSyncAt] = useState<number | null>(null);
+  const [treeEntries, setTreeEntries] = useState<TreeEntry[]>([]);
+  const [cachedNotePaths, setCachedNotePaths] = useState<Set<string>>(new Set());
+  const [cachedAssetPaths, setCachedAssetPaths] = useState<Set<string>>(new Set());
+  const [pendingOps, setPendingOps] = useState<PendingOp[]>([]);
+  const [pinnedPaths, setPinnedPathsState] = useState<string[]>([]);
+  const [recentPaths, setRecentPathsState] = useState<string[]>([]);
+  const [offlinePack, setOfflinePack] = useState<OfflinePackProgress>({
+    active: false,
+    phase: '',
+    done: 0,
+    total: 0,
+  });
+
+  const [activeTab, setActiveTab] = useState<TabId>('today');
+  const [noteHistory, setNoteHistory] = useState<string[]>([]);
+  const [activeVoucher, setActiveVoucher] = useState<TreeEntry | null>(null);
+  const [activeConflict, setActiveConflict] = useState<PendingOp | null>(null);
+  const [noteRevision, setNoteRevision] = useState(0);
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+
+  // In-memory store for sample mode so editing/checkboxes/quicklog work cleanly without polluting IndexedDB
+  const sampleRef = useRef<ReturnType<typeof buildSampleVault> | null>(null);
+  const configRef = useRef<VaultConfig>(DEFAULT_CONFIG);
+  const toastIdRef = useRef(1);
+  const flushTimerRef = useRef<number | null>(null);
+
+  const isConnected = Boolean(config.pat.trim());
+
+  const pushToast = useCallback((text: string, tone: ToastMessage['tone'] = 'info') => {
+    const id = toastIdRef.current++;
+    setToasts((prev) => [...prev.slice(-3), { id, text, tone }]);
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 3600);
+  }, []);
+
+  const refreshLocalMeta = useCallback(async (connected: boolean) => {
+    if (!connected) {
+      if (!sampleRef.current) {
+        sampleRef.current = buildSampleVault();
+      }
+      setTreeEntries(sampleRef.current.tree);
+      setCachedNotePaths(new Set(Object.keys(sampleRef.current.notes)));
+      setCachedAssetPaths(new Set(Object.keys(sampleRef.current.assets)));
+      setPendingOps([]);
+      setLastSyncAt(null);
+      return;
+    }
+
+    const [tree, noteKeys, assetKeys, ops, syncAt] = await Promise.all([
+      db.treeIndex.toArray(),
+      db.noteCache.toCollection().primaryKeys(),
+      db.assetCache.toCollection().primaryKeys(),
+      db.pendingOps.orderBy('updatedAt').toArray(),
+      getLastSyncAt(),
+    ]);
+    setTreeEntries(tree);
+    setCachedNotePaths(new Set(noteKeys as string[]));
+    setCachedAssetPaths(new Set(assetKeys as string[]));
+    setPendingOps(ops);
+    setLastSyncAt(syncAt);
+  }, []);
+
+  // Apply theme preference to <html>
+  useEffect(() => {
+    const root = document.documentElement;
+    if (config.theme === 'dark') {
+      root.classList.add('dark');
+      root.classList.remove('light');
+    } else if (config.theme === 'light') {
+      root.classList.add('light');
+      root.classList.remove('dark');
+    } else {
+      root.classList.remove('dark', 'light');
+    }
+  }, [config.theme]);
+
+  // Initial hydration
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      const [cfg, pins, recents] = await Promise.all([
+        loadConfig(),
+        getPinnedPaths(),
+        getRecentPaths(),
+      ]);
+      if (!active) return;
+      configRef.current = cfg;
+      setConfig(cfg);
+      setPinnedPathsState(pins);
+      setRecentPathsState(recents);
+      await refreshLocalMeta(Boolean(cfg.pat.trim()));
+      setReady(true);
+
+      // Background incremental sync if connected & online
+      if (cfg.pat.trim() && navigator.onLine) {
+        try {
+          setIsSyncing(true);
+          await flushPendingOps(cfg);
+          await syncTreeMetadata(cfg, false);
+          if (active) {
+            await refreshLocalMeta(true);
+            setNoteRevision((r) => r + 1);
+          }
+        } catch {
+          // Stay silent on background boot error; user can still use cache
+        } finally {
+          if (active) setIsSyncing(false);
+        }
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [refreshLocalMeta]);
+
+  const scheduleFlush = useCallback(
+    (delayMs = 400) => {
+      if (flushTimerRef.current) {
+        window.clearTimeout(flushTimerRef.current);
+      }
+      flushTimerRef.current = window.setTimeout(async () => {
+        const cfg = configRef.current;
+        if (!cfg.pat.trim() || !navigator.onLine) return;
+        setIsSyncing(true);
+        try {
+          const outcome = await flushPendingOps(cfg);
+          await refreshLocalMeta(true);
+          if (outcome.autoMerged > 0) {
+            pushToast(`원격 변경과 자동 병합하여 ${outcome.autoMerged}건 동기화했습니다.`, 'success');
+            setNoteRevision((r) => r + 1);
+          } else if (outcome.conflicts > 0) {
+            pushToast('원격 파일과 충돌이 있습니다. 동기화 탭에서 확인해 주세요.', 'warning');
+          } else if (outcome.synced > 0) {
+            setNoteRevision((r) => r + 1);
+          }
+        } finally {
+          setIsSyncing(false);
+        }
+      }, delayMs);
+    },
+    [pushToast, refreshLocalMeta],
+  );
+
+  // Listen to online/offline & visibility changes for automatic offline queue flushing
+  useEffect(() => {
+    const handleOnline = () => {
+      setIsOnline(true);
+      if (configRef.current.pat.trim()) {
+        pushToast('온라인 복귀 — 대기 중인 변경을 동기화합니다.', 'info');
+        scheduleFlush(200);
+      }
+    };
+    const handleOffline = () => {
+      setIsOnline(false);
+      pushToast('오프라인 모드 — 변경사항은 로컬에 안전하게 보관됩니다.', 'warning');
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible' && navigator.onLine && configRef.current.pat.trim()) {
+        scheduleFlush(300);
+      }
+    };
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [pushToast, scheduleFlush]);
+
+  const updateConfig = useCallback(
+    async (partial: Partial<VaultConfig>) => {
+      const prev = configRef.current;
+      const next = { ...prev, ...partial };
+      configRef.current = next;
+      setConfig(next);
+      await saveConfig(next);
+
+      const repoChanged =
+        prev.owner !== next.owner ||
+        prev.repo !== next.repo ||
+        prev.branch !== next.branch ||
+        prev.vaultRoot !== next.vaultRoot;
+
+      if (repoChanged && next.pat.trim()) {
+        await clearVaultCaches();
+      }
+      await refreshLocalMeta(Boolean(next.pat.trim()));
+      setNoteRevision((r) => r + 1);
+    },
+    [refreshLocalMeta],
+  );
+
+  const disconnectVault = useCallback(async () => {
+    const next = { ...configRef.current, pat: '' };
+    configRef.current = next;
+    setConfig(next);
+    await saveConfig(next);
+    await clearVaultCaches();
+    sampleRef.current = buildSampleVault();
+    await refreshLocalMeta(false);
+    setNoteHistory([]);
+    setNoteRevision((r) => r + 1);
+    pushToast('GitHub 연결을 해제하고 로컬 캐시를 초기화했습니다.', 'info');
+  }, [pushToast, refreshLocalMeta]);
+
+  const getNote = useCallback(async (path: string, forceRemote = false): Promise<CachedNote | null> => {
+    const cfg = configRef.current;
+    if (!cfg.pat.trim()) {
+      if (!sampleRef.current) sampleRef.current = buildSampleVault();
+      return sampleRef.current.notes[path] ?? null;
+    }
+    const note = await loadNote(cfg, path, { forceRemote });
+    if (note) {
+      setCachedNotePaths((prev) => {
+        if (prev.has(path)) return prev;
+        const next = new Set(prev);
+        next.add(path);
+        return next;
+      });
+    }
+    return note;
+  }, []);
+
+  const saveNote = useCallback(
+    async (path: string, content: string, commitMessage?: string): Promise<CachedNote> => {
+      const cfg = configRef.current;
+      const baseName = path.split('/').pop() ?? path;
+      const msg = commitMessage ?? `web: update ${baseName}`;
+
+      if (!cfg.pat.trim()) {
+        if (!sampleRef.current) sampleRef.current = buildSampleVault();
+        const note: CachedNote = {
+          path,
+          content,
+          remoteSha: `sample-${path}`,
+          syncedAt: Date.now(),
+          frontmatter: parseFrontmatter(content).frontmatter,
+        };
+        sampleRef.current.notes[path] = note;
+        if (!sampleRef.current.tree.some((e) => e.path === path)) {
+          const lastSlash = path.lastIndexOf('/');
+          const folder = lastSlash >= 0 ? path.slice(0, lastSlash) : '';
+          const filename = lastSlash >= 0 ? path.slice(lastSlash + 1) : path;
+          const basename = filename.replace(/\.md$/i, '');
+          sampleRef.current.tree = [
+            ...sampleRef.current.tree,
+            {
+              path,
+              repoPath: `posts/${path}`,
+              sha: note.remoteSha,
+              size: content.length,
+              folder,
+              basename,
+              ext: 'md',
+            },
+          ];
+          setTreeEntries(sampleRef.current.tree);
+        }
+        setCachedNotePaths(new Set(Object.keys(sampleRef.current.notes)));
+        setNoteRevision((r) => r + 1);
+        return note;
+      }
+
+      const { note } = await saveNoteOptimistic(cfg, path, content, msg);
+      await refreshLocalMeta(true);
+      setNoteRevision((r) => r + 1);
+
+      if (navigator.onLine) {
+        scheduleFlush(250);
+      } else {
+        pushToast('오프라인 저장됨 (온라인 복귀 시 자동 커밋)', 'info');
+      }
+      return note;
+    },
+    [pushToast, refreshLocalMeta, scheduleFlush],
+  );
+
+  const toggleCheckbox = useCallback(
+    async (path: string, lineNumber: number): Promise<CachedNote | null> => {
+      const note = await getNote(path);
+      if (!note) return null;
+      const updated = toggleCheckboxAtLine(note.content, lineNumber);
+      if (updated === note.content) return note;
+      return saveNote(path, updated, `web: toggle checkbox in ${path.split('/').pop()}`);
+    },
+    [getNote, saveNote],
+  );
+
+  const getDailyNotePath = useCallback((dateISO: string): string => {
+    const cfg = configRef.current;
+    const folder = cfg.dailyFolder.replace(/\/+$/, '');
+    return `${folder}/${cfg.dailyPrefix}${dateISO}.md`;
+  }, []);
+
+  const createDailyNote = useCallback(
+    async (dateISO: string): Promise<CachedNote> => {
+      const path = getDailyNotePath(dateISO);
+      const existing = await getNote(path);
+      if (existing) return existing;
+      const template = buildDailyNoteTemplate(dateISO);
+      const saved = await saveNote(path, template, `web: create 하루기록 ${dateISO}`);
+      pushToast(`하루기록 ${dateISO} 노트를 만들었습니다.`, 'success');
+      return saved;
+    },
+    [getDailyNotePath, getNote, pushToast, saveNote],
+  );
+
+  const quickLogToday = useCallback(
+    async (dateISO: string, text: string, withTimestamp: boolean): Promise<CachedNote> => {
+      const path = getDailyNotePath(dateISO);
+      let existing = await getNote(path);
+      if (!existing) {
+        const template = buildDailyNoteTemplate(dateISO);
+        existing = await saveNote(path, template, `web: create 하루기록 ${dateISO}`);
+      }
+      const hhmm = withTimestamp ? formatTimeHHMM(new Date(), configRef.current.timezone) : undefined;
+      const updated = appendQuickLogEntry(existing.content, text, hhmm);
+      const saved = await saveNote(path, updated, `web: quick log ${dateISO}`);
+      pushToast('잡다한 기록에 추가했습니다.', 'success');
+      return saved;
+    },
+    [getDailyNotePath, getNote, pushToast, saveNote],
+  );
+
+  const getTasksForDate = useCallback(
+    async (dateISO: string): Promise<TaskNoteItem[]> => {
+      const cfg = configRef.current;
+      const ym = getYearMonth(dateISO);
+      const folderPrefix = `${cfg.tasksFolder.replace(/\/+$/, '')}/${ym}/`;
+
+      if (!cfg.pat.trim()) {
+        if (!sampleRef.current) sampleRef.current = buildSampleVault();
+        const items: TaskNoteItem[] = [];
+        for (const [path, note] of Object.entries(sampleRef.current.notes)) {
+          if (!path.startsWith(folderPrefix)) continue;
+          const fmDate = normalizeDateValue(note.frontmatter['날짜']);
+          if (fmDate !== dateISO) continue;
+          items.push({
+            path,
+            title: path.split('/').pop()?.replace(/\.md$/i, '') ?? path,
+            date: fmDate,
+            status: String(note.frontmatter['상태'] ?? 'Not Started'),
+            priority: String(note.frontmatter['우선순위'] ?? '2'),
+            allocatedMinutes: note.frontmatter['할당시간']
+              ? Number(note.frontmatter['할당시간'])
+              : undefined,
+            northStars: extractWikilinkLabels(note.frontmatter['북극성']),
+            goals: extractWikilinkLabels(note.frontmatter['목표']),
+          });
+        }
+        return sortTasks(items);
+      }
+
+      // Fetch any uncached task files for this month if online (bounded concurrency)
+      const monthEntries = (await db.treeIndex.toArray()).filter(
+        (e) => e.path.startsWith(folderPrefix) && e.ext === 'md',
+      );
+
+      if (navigator.onLine) {
+        const cachedKeys = new Set((await db.noteCache.toCollection().primaryKeys()) as string[]);
+        const missing = monthEntries.filter((e) => !cachedKeys.has(e.path));
+        if (missing.length > 0 && missing.length <= 160) {
+          let idx = 0;
+          const workers = Array.from({ length: Math.min(6, missing.length) }, async () => {
+            while (idx < missing.length) {
+              const entry = missing[idx++];
+              try {
+                await loadNote(cfg, entry.path);
+              } catch {
+                // ignore individual fetch error
+              }
+            }
+          });
+          await Promise.all(workers);
+        }
+      }
+
+      const cached = await db.noteCache.bulkGet(monthEntries.map((e) => e.path));
+      const items: TaskNoteItem[] = [];
+      for (const note of cached) {
+        if (!note) continue;
+        const fmDate = normalizeDateValue(note.frontmatter['날짜']);
+        if (fmDate !== dateISO) continue;
+        const status = String(note.frontmatter['상태'] ?? 'Not Started');
+        if (status === 'Failed') continue;
+        items.push({
+          path: note.path,
+          title: note.path.split('/').pop()?.replace(/\.md$/i, '') ?? note.path,
+          date: fmDate,
+          status,
+          priority: String(note.frontmatter['우선순위'] ?? '2'),
+          allocatedMinutes: note.frontmatter['할당시간']
+            ? Number(note.frontmatter['할당시간'])
+            : undefined,
+          northStars: extractWikilinkLabels(note.frontmatter['북극성']),
+          goals: extractWikilinkLabels(note.frontmatter['목표']),
+        });
+      }
+
+      return sortTasks(items);
+    },
+    [],
+  );
+
+  const updateTaskStatus = useCallback(
+    async (taskPath: string, nextStatus: string) => {
+      const note = await getNote(taskPath);
+      if (!note) return;
+      const updated = updateFrontmatterScalar(note.content, '상태', nextStatus);
+      await saveNote(taskPath, updated, `web: task ${nextStatus} (${taskPath.split('/').pop()})`);
+      pushToast(`할 일 상태 → ${nextStatus}`, 'success');
+    },
+    [getNote, pushToast, saveNote],
+  );
+
+  const getAsset = useCallback(async (entry: TreeEntry): Promise<CachedAsset | null> => {
+    const cfg = configRef.current;
+    if (!cfg.pat.trim()) {
+      if (!sampleRef.current) sampleRef.current = buildSampleVault();
+      return sampleRef.current.assets[entry.path] ?? null;
+    }
+    const asset = await loadBinaryAsset(cfg, entry);
+    if (asset) {
+      setCachedAssetPaths((prev) => {
+        if (prev.has(entry.path)) return prev;
+        const next = new Set(prev);
+        next.add(entry.path);
+        return next;
+      });
+    }
+    return asset;
+  }, []);
+
+  const togglePin = useCallback(async (path: string) => {
+    setPinnedPathsState((prev) => {
+      const next = prev.includes(path) ? prev.filter((p) => p !== path) : [path, ...prev];
+      void setPinnedPaths(next);
+      return next;
+    });
+  }, []);
+
+  const syncNow = useCallback(
+    async (forceTree = false) => {
+      const cfg = configRef.current;
+      if (!cfg.pat.trim()) {
+        pushToast('먼저 동기화 탭에서 GitHub 토큰을 연결해 주세요.', 'warning');
+        return;
+      }
+      if (!navigator.onLine) {
+        pushToast('현재 오프라인 상태입니다.', 'warning');
+        return;
+      }
+
+      setIsSyncing(true);
+      try {
+        const flushRes = await flushPendingOps(cfg);
+        const treeRes = await syncTreeMetadata(cfg, forceTree);
+        await refreshLocalMeta(true);
+        setNoteRevision((r) => r + 1);
+
+        if (flushRes.conflicts > 0) {
+          pushToast(`충돌 ${flushRes.conflicts}건이 있습니다. 해결해 주세요.`, 'warning');
+        } else if (flushRes.synced > 0) {
+          pushToast(
+            `변경 ${flushRes.synced}건 커밋 완료${flushRes.autoMerged > 0 ? ` (자동 병합 ${flushRes.autoMerged}건)` : ''}`,
+            'success',
+          );
+        } else if (treeRes.changed) {
+          pushToast(`Vault 인덱스 갱신 완료 (${treeRes.count.toLocaleString()}개 파일)`, 'success');
+        } else {
+          pushToast('이미 최신 상태입니다.', 'info');
+        }
+      } catch (err) {
+        pushToast(err instanceof Error ? err.message : '동기화 실패', 'error');
+      } finally {
+        setIsSyncing(false);
+      }
+    },
+    [pushToast, refreshLocalMeta],
+  );
+
+  const startOfflinePack = useCallback(
+    async (includeVouchers: boolean) => {
+      const cfg = configRef.current;
+      if (!cfg.pat.trim()) {
+        pushToast('먼저 GitHub 토큰을 연결해 주세요.', 'warning');
+        return;
+      }
+      if (!navigator.onLine) {
+        pushToast('오프라인 팩 다운로드는 온라인 상태에서 실행해 주세요.', 'warning');
+        return;
+      }
+
+      const ym = getYearMonth(formatDateISO(new Date(), cfg.timezone));
+      try {
+        const res = await downloadOfflinePack(cfg, ym, includeVouchers, (p) => setOfflinePack(p));
+        await refreshLocalMeta(true);
+        setNoteRevision((r) => r + 1);
+        pushToast(
+          `오프라인 팩 저장 완료 (노트 ${res.notesCount}개, 바우처 ${res.assetsCount}개)`,
+          'success',
+        );
+      } catch (err) {
+        setOfflinePack({ active: false, phase: '', done: 0, total: 0 });
+        pushToast(err instanceof Error ? err.message : '오프라인 팩 다운로드 실패', 'error');
+      }
+    },
+    [pushToast, refreshLocalMeta],
+  );
+
+  const resolveConflictOp = useCallback(
+    async (path: string, resolution: 'keep_local' | 'use_remote' | 'save_copy') => {
+      const cfg = configRef.current;
+      setIsSyncing(true);
+      try {
+        const resultPath = await resolveConflict(cfg, path, resolution);
+        await refreshLocalMeta(true);
+        setActiveConflict(null);
+        setNoteRevision((r) => r + 1);
+        if (resolution === 'save_copy' && resultPath) {
+          pushToast(`충돌 사본으로 저장했습니다: ${resultPath.split('/').pop()}`, 'success');
+        } else {
+          pushToast('충돌을 해결했습니다.', 'success');
+        }
+      } catch (err) {
+        pushToast(err instanceof Error ? err.message : '충돌 해결 실패', 'error');
+      } finally {
+        setIsSyncing(false);
+      }
+    },
+    [pushToast, refreshLocalMeta],
+  );
+
+  const getCacheStats = useCallback(async () => {
+    if (!configRef.current.pat.trim()) {
+      const sample = sampleRef.current ?? buildSampleVault();
+      const assets = Object.values(sample.assets);
+      return {
+        notes: Object.keys(sample.notes).length,
+        assets: assets.length,
+        assetBytes: assets.reduce((acc, a) => acc + a.size, 0),
+      };
+    }
+    const [notes, assets] = await Promise.all([db.noteCache.count(), db.assetCache.toArray()]);
+    return {
+      notes,
+      assets: assets.length,
+      assetBytes: assets.reduce((acc, a) => acc + (a.size || a.blob.size), 0),
+    };
+  }, []);
+
+  const searchCachedContent = useCallback(async (query: string) => {
+    const q = query.trim().toLowerCase();
+    if (q.length < 2) return [];
+    const results: Array<{ path: string; snippet: string }> = [];
+
+    const notes = !configRef.current.pat.trim()
+      ? Object.values((sampleRef.current ?? buildSampleVault()).notes)
+      : await db.noteCache.toArray();
+
+    for (const note of notes) {
+      const idx = note.content.toLowerCase().indexOf(q);
+      if (idx !== -1) {
+        const start = Math.max(0, idx - 36);
+        const end = Math.min(note.content.length, idx + q.length + 64);
+        const snippet = note.content.slice(start, end).replace(/\s+/g, ' ').trim();
+        results.push({ path: note.path, snippet });
+        if (results.length >= 25) break;
+      }
+    }
+    return results;
+  }, []);
+
+  const openNote = useCallback((path: string) => {
+    setNoteHistory((prev) => {
+      if (prev[prev.length - 1] === path) return prev;
+      return [...prev, path];
+    });
+    void pushRecentPath(path).then(setRecentPathsState);
+  }, []);
+
+  const goBackNote = useCallback(() => {
+    setNoteHistory((prev) => prev.slice(0, -1));
+  }, []);
+
+  const closeNoteModal = useCallback(() => {
+    setNoteHistory([]);
+  }, []);
+
+  const conflicts = useMemo(
+    () => pendingOps.filter((op) => op.status === 'conflict'),
+    [pendingOps],
+  );
+
+  const activeNotePath = noteHistory.length > 0 ? noteHistory[noteHistory.length - 1] : null;
+
+  const value: VaultContextValue = {
+    config,
+    ready,
+    isConnected,
+    isOnline,
+    isSyncing,
+    lastSyncAt,
+    treeEntries,
+    cachedNotePaths,
+    cachedAssetPaths,
+    pendingOps,
+    conflicts,
+    pinnedPaths,
+    recentPaths,
+    offlinePack,
+    activeTab,
+    setActiveTab,
+    activeNotePath,
+    noteHistory,
+    openNote,
+    goBackNote,
+    closeNoteModal,
+    activeVoucher,
+    openVoucher: setActiveVoucher,
+    closeVoucher: () => setActiveVoucher(null),
+    activeConflict,
+    setActiveConflict,
+    noteRevision,
+    toasts,
+    pushToast,
+    updateConfig,
+    disconnectVault,
+    getNote,
+    saveNote,
+    toggleCheckbox,
+    getDailyNotePath,
+    createDailyNote,
+    quickLogToday,
+    getTasksForDate,
+    updateTaskStatus,
+    getAsset,
+    togglePin,
+    syncNow,
+    startOfflinePack,
+    resolveConflictOp,
+    getCacheStats,
+    searchCachedContent,
+  };
+
+  return <VaultContext.Provider value={value}>{children}</VaultContext.Provider>;
+};
+
+export function useVault(): VaultContextValue {
+  const ctx = useContext(VaultContext);
+  if (!ctx) throw new Error('useVault must be used within VaultProvider');
+  return ctx;
+}
+
+function sortTasks(items: TaskNoteItem[]): TaskNoteItem[] {
+  const statusOrder: Record<string, number> = {
+    'In Progress': 0,
+    'Not Started': 1,
+    Done: 2,
+  };
+  return [...items].sort((a, b) => {
+    const sa = statusOrder[a.status] ?? 3;
+    const sb = statusOrder[b.status] ?? 3;
+    if (sa !== sb) return sa - sb;
+    const pa = Number(a.priority || 9);
+    const pb = Number(b.priority || 9);
+    if (pa !== pb) return pa - pb;
+    return a.title.localeCompare(b.title, 'ko');
+  });
+}

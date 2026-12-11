@@ -1,0 +1,190 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #f6f5f1;
+  --surface: #ffffff;
+  --surface-subtle: #f1efe9;
+  --ink: #171c26;
+  --muted: #616b7c;
+  --border: #e4e1d8;
+  --border-strong: #cfc9bc;
+  --accent: #2249c8;
+  --accent-soft: rgba(34, 73, 200, 0.1);
+  --trip: #0d7a53;
+  --success: #15803d;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not(.light) {
+    --bg: #101319;
+    --surface: #171c25;
+    --surface-subtle: #1f2633;
+    --ink: #e8edf5;
+    --muted: #96a2b6;
+    --border: #283141;
+    --border-strong: #39465c;
+    --accent: #739dff;
+    --accent-soft: rgba(115, 157, 255, 0.14);
+    --trip: #2eb884;
+    --success: #34d399;
+    color-scheme: dark;
+  }
+}
+
+:root.dark {
+  --bg: #101319;
+  --surface: #171c25;
+  --surface-subtle: #1f2633;
+  --ink: #e8edf5;
+  --muted: #96a2b6;
+  --border: #283141;
+  --border-strong: #39465c;
+  --accent: #739dff;
+  --accent-soft: rgba(115, 157, 255, 0.14);
+  --trip: #2eb884;
+  --success: #34d399;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg);
+  color: var(--ink);
+  font-family: "Noto Sans KR", "Apple SD Gothic Neo", system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-mono {
+  font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* Markdown editorial typography */
+.md-prose {
+  font-size: 15px;
+  line-height: 1.72;
+  color: var(--ink);
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+
+.md-prose > *:first-child {
+  margin-top: 0;
+}
+
+.md-prose h1 {
+  font-size: 1.45rem;
+  font-weight: 700;
+  line-height: 1.3;
+  margin: 1.4rem 0 0.6rem;
+  letter-spacing: -0.015em;
+}
+
+.md-prose h2 {
+  font-size: 1.15rem;
+  font-weight: 700;
+  line-height: 1.35;
+  margin: 1.6rem 0 0.6rem;
+  padding-bottom: 0.35rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.md-prose h3 {
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.4;
+  margin: 1.2rem 0 0.45rem;
+}
+
+.md-prose p {
+  margin: 0.65rem 0;
+}
+
+.md-prose ul,
+.md-prose ol {
+  margin: 0.55rem 0;
+  padding-left: 1.35rem;
+}
+
+.md-prose ul {
+  list-style-type: disc;
+}
+
+.md-prose ol {
+  list-style-type: decimal;
+}
+
+.md-prose li {
+  margin: 0.3rem 0;
+}
+
+.md-prose li > p {
+  margin: 0.2rem 0;
+}
+
+.md-prose ul.task-list {
+  list-style: none;
+  padding-left: 0;
+}
+
+.md-prose li.task-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  margin: 0.45rem 0;
+}
+
+.md-prose li.task-item p {
+  margin: 0;
+}
+
+.md-prose blockquote {
+  margin: 0.85rem 0;
+  padding: 0.5rem 0.9rem;
+  border-left: 3px solid var(--border-strong);
+  background: var(--surface-subtle);
+  border-radius: 0 8px 8px 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.md-prose blockquote p {
+  margin: 0.25rem 0;
+}
+
+.md-prose code {
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 0.86em;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 0.1em 0.35em;
+}
+
+.md-prose pre {
+  margin: 0.9rem 0;
+  padding: 0.85rem 1rem;
+  overflow-x: auto;
+  border-radius: 10px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+}
+
+.md-prose pre code {
+  background: transparent;
+  border: none;
+  padding: 0;
+  font-size: 13px;
+}
+
+.md-prose hr {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 1.25rem 0;
+}
