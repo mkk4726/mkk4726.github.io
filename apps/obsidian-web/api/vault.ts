@@ -7,6 +7,95 @@ const VAULT_ROOT = 'posts';
 const REPO_API_BASE = `https://api.github.com/repos/${OWNER}/${REPO}`;
 const SHA_RE = /^[0-9a-f]{40}$/i;
 
+interface VaultTreeCache {
+  vaultTreeSha: string;
+  truncated: boolean;
+  tree: Array<{ path: string; type: string; sha: string; size?: number }>;
+  blobShasByPath: Map<string, string>;
+  fetchedAt: number;
+}
+
+let vaultTreeCache: VaultTreeCache | null = null;
+const TREE_CACHE_TTL_MS = 60_000;
+
+async function resolveVaultSubtreeSha(token: string): Promise<string | null> {
+  const branchRes = await githubRequest(`${REPO_API_BASE}/branches/${BRANCH}`, token);
+  if (!branchRes.ok) return null;
+  const branchData = branchRes.data as { commit?: { commit?: { tree?: { sha?: string } } } };
+  const rootTreeSha = branchData.commit?.commit?.tree?.sha;
+  if (!rootTreeSha) return null;
+
+  // Fetch non-recursive root tree and pick ONLY the `posts` subtree SHA
+  const rootTreeRes = await githubRequest(`${REPO_API_BASE}/git/trees/${rootTreeSha}`, token);
+  if (!rootTreeRes.ok) return null;
+  const rootTree = rootTreeRes.data as {
+    tree?: Array<{ path: string; type: string; sha: string }>;
+  };
+  const vaultNode = rootTree.tree?.find(
+    (entry) => entry.type === 'tree' && entry.path === VAULT_ROOT,
+  );
+  return vaultNode?.sha ?? null;
+}
+
+async function getVaultSubtreeEntries(
+  token: string,
+  forceRefresh = false,
+): Promise<VaultTreeCache | null> {
+  const now = Date.now();
+  const liveVaultSha = await resolveVaultSubtreeSha(token);
+  if (!liveVaultSha) return null;
+
+  if (
+    !forceRefresh &&
+    vaultTreeCache &&
+    vaultTreeCache.vaultTreeSha === liveVaultSha &&
+    now - vaultTreeCache.fetchedAt < TREE_CACHE_TTL_MS
+  ) {
+    return vaultTreeCache;
+  }
+
+  const res = await githubRequest(
+    `${REPO_API_BASE}/git/trees/${liveVaultSha}?recursive=1`,
+    token,
+  );
+  if (!res.ok) return null;
+  const raw = res.data as {
+    truncated?: boolean;
+    tree?: Array<{ path: string; type: string; sha: string; size?: number }>;
+  };
+  const blobShasByPath = new Map<string, string>();
+  const scoped: Array<{ path: string; type: string; sha: string; size?: number }> = [];
+  for (const item of raw.tree ?? []) {
+    if (item.type !== 'blob') continue;
+    const fullPath = `${VAULT_ROOT}/${item.path}`;
+    blobShasByPath.set(fullPath, item.sha);
+    scoped.push({ ...item, path: fullPath });
+  }
+  vaultTreeCache = {
+    vaultTreeSha: liveVaultSha,
+    truncated: Boolean(raw.truncated),
+    tree: scoped,
+    blobShasByPath,
+    fetchedAt: now,
+  };
+  return vaultTreeCache;
+}
+
+async function isAllowedVaultBlob(
+  token: string,
+  repoPath: string,
+  sha: string,
+): Promise<boolean> {
+  if (!isValidRepoPath(repoPath)) return false;
+  const now = Date.now();
+  if (vaultTreeCache && now - vaultTreeCache.fetchedAt < TREE_CACHE_TTL_MS) {
+    if (vaultTreeCache.blobShasByPath.get(repoPath) === sha) return true;
+  }
+  const fresh = await getVaultSubtreeEntries(token, true);
+  if (!fresh) return false;
+  return fresh.blobShasByPath.get(repoPath) === sha;
+}
+
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -135,25 +224,41 @@ export async function GET(request: Request): Promise<Response> {
   }
 
   if (action === 'branch') {
-    const res = await githubRequest(`${REPO_API_BASE}/branches/${BRANCH}`, token);
-    if (!res.ok) return jsonResponse(res.data, res.status);
-    const d = res.data as { commit: { commit: { tree: { sha: string } } } };
-    return jsonResponse({ treeSha: d.commit.commit.tree.sha });
+    const vaultTreeSha = await resolveVaultSubtreeSha(token);
+    if (!vaultTreeSha) {
+      return jsonResponse({ error: 'Vault root subtree not found' }, 404);
+    }
+    return jsonResponse({ treeSha: vaultTreeSha });
   }
 
   if (action === 'tree') {
-    const sha = url.searchParams.get('sha') ?? '';
-    if (!SHA_RE.test(sha)) {
+    const requestedSha = url.searchParams.get('sha') ?? '';
+    if (!SHA_RE.test(requestedSha)) {
       return jsonResponse({ error: 'Invalid tree SHA' }, 400);
     }
-    const res = await githubRequest(`${REPO_API_BASE}/git/trees/${sha}?recursive=1`, token);
-    return jsonResponse(res.data, res.status);
+    const subtree = await getVaultSubtreeEntries(token, false);
+    if (!subtree) {
+      return jsonResponse({ error: 'Vault subtree unavailable' }, 502);
+    }
+    if (requestedSha !== subtree.vaultTreeSha) {
+      return jsonResponse({ error: 'Tree SHA outside vault root refused' }, 403);
+    }
+    return jsonResponse({
+      sha: subtree.vaultTreeSha,
+      truncated: subtree.truncated,
+      tree: subtree.tree,
+    });
   }
 
   if (action === 'blob') {
     const sha = url.searchParams.get('sha') ?? '';
-    if (!SHA_RE.test(sha)) {
-      return jsonResponse({ error: 'Invalid blob SHA' }, 400);
+    const repoPath = url.searchParams.get('path') ?? '';
+    if (!SHA_RE.test(sha) || !isValidRepoPath(repoPath)) {
+      return jsonResponse({ error: 'Invalid blob SHA or vault path' }, 400);
+    }
+    const allowed = await isAllowedVaultBlob(token, repoPath, sha);
+    if (!allowed) {
+      return jsonResponse({ error: 'Blob outside vault root refused' }, 403);
     }
     const res = await githubRequest(`${REPO_API_BASE}/git/blobs/${sha}`, token);
     return jsonResponse(res.data, res.status);

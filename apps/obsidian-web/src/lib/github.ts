@@ -226,10 +226,11 @@ export async function fetchBlobText(
   config: VaultConfig,
   sha: string,
   useServerProxy = false,
+  repoPath = '',
 ): Promise<string> {
   const data = useServerProxy
     ? await proxyFetch<{ content: string; encoding: string }>(
-        `?action=blob&sha=${encodeURIComponent(sha)}`,
+        `?action=blob&sha=${encodeURIComponent(sha)}&path=${encodeURIComponent(repoPath)}`,
       )
     : await ghFetch<{ content: string; encoding: string }>(
         `${GITHUB_API}/repos/${encodeURIComponent(config.owner)}/${encodeURIComponent(config.repo)}/git/blobs/${encodeURIComponent(sha)}`,
@@ -247,10 +248,11 @@ export async function fetchBlobBinary(
   sha: string,
   ext: string,
   useServerProxy = false,
+  repoPath = '',
 ): Promise<{ blob: Blob; mimeType: string }> {
   const data = useServerProxy
     ? await proxyFetch<{ content: string; encoding: string }>(
-        `?action=blob&sha=${encodeURIComponent(sha)}`,
+        `?action=blob&sha=${encodeURIComponent(sha)}&path=${encodeURIComponent(repoPath)}`,
       )
     : await ghFetch<{ content: string; encoding: string }>(
         `${GITHUB_API}/repos/${encodeURIComponent(config.owner)}/${encodeURIComponent(config.repo)}/git/blobs/${encodeURIComponent(sha)}`,
@@ -282,7 +284,7 @@ export async function fetchFileContents(
     if (typeof data.content === 'string' && data.encoding === 'base64') {
       return { content: base64ToUtf8(data.content), sha: data.sha };
     }
-    const content = await fetchBlobText(config, data.sha, useServerProxy);
+    const content = await fetchBlobText(config, data.sha, useServerProxy, repoPath);
     return { content, sha: data.sha };
   } catch (err) {
     if (err instanceof GitHubError && err.status === 404) {
