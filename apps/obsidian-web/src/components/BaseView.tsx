@@ -77,6 +77,7 @@ export const BaseView: React.FC<BaseViewProps> = ({
     getTasksForDate,
     updateTaskStatus,
     openTab,
+    openVoucher,
   } = useVault();
 
   const resolvedBaseEntry = useMemo(
@@ -259,8 +260,11 @@ export const BaseView: React.FC<BaseViewProps> = ({
           type="button"
           onClick={(e) => {
             const target = resolveVaultTarget(parsed.targetPath, treeEntries, actualBasePath);
-            if (target && (target.ext === 'md' || target.ext === 'base')) {
+            if (!target) return;
+            if (target.ext === 'md' || target.ext === 'base') {
               handleOpenNote(target.path, e.metaKey || e.ctrlKey);
+            } else {
+              openVoucher(target);
             }
           }}
           className="inline-block rounded bg-[var(--accent-soft)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--accent)] hover:underline"

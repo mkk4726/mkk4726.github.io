@@ -3,8 +3,11 @@ import {
   Bookmark,
   ChevronDown,
   ChevronRight,
+  Database,
+  FileCode2,
   FileImage,
   FilePlus2,
+  FileSpreadsheet,
   FileText,
   Folder,
   FolderOpen,
@@ -223,6 +226,12 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
             >
               {isMd ? (
                 <FileText className="h-3.5 w-3.5 shrink-0 opacity-70" />
+              ) : file.ext === 'base' ? (
+                <Database className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
+              ) : file.ext === 'html' || file.ext === 'htm' ? (
+                <FileCode2 className="h-3.5 w-3.5 shrink-0 text-sky-500" />
+              ) : file.ext === 'csv' || file.ext === 'tsv' ? (
+                <FileSpreadsheet className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
               ) : (
                 <FileImage className="h-3.5 w-3.5 shrink-0 text-amber-500" />
               )}
