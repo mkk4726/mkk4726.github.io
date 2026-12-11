@@ -1,84 +1,142 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
-  Bookmark,
   BookOpen,
   Calendar,
-  Cloud,
-  CloudOff,
-  Command,
-  FileText,
+  Code2,
+  Download,
+  FolderOpen,
   Layers,
-  PanelLeft,
+  Menu,
+  MoreHorizontal,
   PanelRight,
   PencilLine,
   Plus,
   RefreshCw,
   Search,
   Settings,
-  Sparkles,
   X,
 } from 'lucide-react';
-import type { LeftSidebarTab, RightSidebarTab } from './types';
+import type { LeftSidebarTab, RightSidebarTab, ViewMode } from './types';
 import { VaultProvider, useVault } from './hooks/useVault';
+import { useAndroidPwa } from './hooks/useAndroidPwa';
 import { LeftSidebar } from './components/LeftSidebar';
 import { RightSidebar } from './components/RightSidebar';
 import { ObsidianPane } from './components/ObsidianPane';
 import { CommandPaletteModal, type PaletteMode } from './components/CommandPaletteModal';
 import { TemplatePickerModal } from './components/TemplatePickerModal';
 import { SettingsModal } from './components/SettingsModal';
+import { QuickCaptureSheet } from './components/QuickCaptureSheet';
 import { VoucherModal } from './components/VoucherModal';
 import { ConflictModal } from './components/ConflictModal';
 
-const ObsidianShell: React.FC = () => {
+const NEXT_VIEW_MODE: Record<ViewMode, ViewMode> = {
+  live: 'read',
+  read: 'source',
+  source: 'live',
+};
+
+const MobileObsidianShell: React.FC = () => {
   const {
     ready,
     config,
-    isConnected,
     isOnline,
     isSyncing,
     pendingOps,
     conflicts,
     tabs,
     activeTab,
-    splitTab,
-    activeStats,
     toasts,
+    openTab,
     openDailyNote,
     activateTab,
     closeTab,
-    closeSplit,
     setTabViewMode,
     tabGoBack,
     tabGoForward,
     syncNow,
+    pushToast,
   } = useVault();
 
-  // Desktop collapsible sidebars
-  const [leftOpen, setLeftOpen] = useState(true);
-  const [rightOpen, setRightOpen] = useState(true);
+  const {
+    canInstall,
+    keyboardOpen,
+    launchIntent,
+    consumeLaunchIntent,
+    promptInstall,
+  } = useAndroidPwa();
+
   const [leftTab, setLeftTab] = useState<LeftSidebarTab>('files');
   const [rightTab, setRightTab] = useState<RightSidebarTab>('outline');
 
-  // Mobile slide-over drawers & tab sheet
-  const [mobileLeftOpen, setMobileLeftOpen] = useState(false);
-  const [mobileRightOpen, setMobileRightOpen] = useState(false);
-  const [mobileTabsOpen, setMobileTabsOpen] = useState(false);
+  const [leftDrawerOpen, setLeftDrawerOpen] = useState(false);
+  const [rightDrawerOpen, setRightDrawerOpen] = useState(false);
+  const [tabsSheetOpen, setTabsSheetOpen] = useState(false);
+  const [captureOpen, setCaptureOpen] = useState(false);
+  const [captureInitialText, setCaptureInitialText] = useState('');
 
-  // Modals
   const [paletteMode, setPaletteMode] = useState<PaletteMode | null>(null);
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [dismissInstallBanner, setDismissInstallBanner] = useState(false);
 
-  // Global Obsidian keyboard shortcuts
+  // Edge swipe gesture state (Android native feel: swipe from left/right edge for drawers)
+  const touchStartRef = useRef<{ x: number; y: number; time: number } | null>(null);
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    if (e.touches.length !== 1) return;
+    const t = e.touches[0];
+    touchStartRef.current = { x: t.clientX, y: t.clientY, time: Date.now() };
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    if (!start || e.changedTouches.length !== 1) return;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - start.x;
+    const dy = Math.abs(t.clientY - start.y);
+    const dt = Date.now() - start.time;
+    if (dt > 550 || dy > 65 || Math.abs(dx) < 64) return;
+
+    // Swipe right starting near left edge -> Left Drawer (Files / Bookmarks)
+    if (dx > 64 && start.x < 44) {
+      setLeftDrawerOpen(true);
+      return;
+    }
+    // Swipe left starting near right edge -> Right Drawer (Outline / Backlinks / Links)
+    if (dx < -64 && start.x > window.innerWidth - 44) {
+      setRightDrawerOpen(true);
+    }
+  };
+
+  // Handle Android App Shortcuts & Android Share Sheet intents
+  useEffect(() => {
+    if (!ready || !launchIntent) return;
+    if (launchIntent.action === 'today') {
+      openDailyNote();
+    } else if (launchIntent.action === 'trip') {
+      openTab(`${config.tripFolder.replace(/\/+$/, '')}/영국여행.md`);
+    } else if (launchIntent.action === 'search') {
+      setPaletteMode('switcher');
+    } else if (launchIntent.action === 'capture') {
+      setCaptureInitialText('');
+      setCaptureOpen(true);
+    } else if (launchIntent.action === 'share') {
+      setCaptureInitialText(launchIntent.sharedText ?? '');
+      setCaptureOpen(true);
+    }
+    consumeLaunchIntent();
+  }, [ready, launchIntent, config.tripFolder, openDailyNote, openTab, consumeLaunchIntent]);
+
+  // Keep basic keyboard shortcuts working if an external Bluetooth keyboard is paired with Android
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
       if (!mod) return;
       const key = e.key.toLowerCase();
-
       if (key === 'p') {
         e.preventDefault();
         setPaletteMode((prev) => (prev === 'commands' ? null : 'commands'));
@@ -91,10 +149,6 @@ const ObsidianShell: React.FC = () => {
       } else if (key === 'e' && activeTab) {
         e.preventDefault();
         setTabViewMode(activeTab.id, activeTab.viewMode === 'read' ? 'live' : 'read');
-      } else if (key === '\\') {
-        e.preventDefault();
-        if (e.shiftKey) setRightOpen((v) => !v);
-        else setLeftOpen((v) => !v);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -104,560 +158,450 @@ const ObsidianShell: React.FC = () => {
   if (!ready) {
     return (
       <div className="flex h-full items-center justify-center bg-[var(--bg)] text-sm text-[var(--muted)]">
-        Vault 불러오는 중...
+        Vault Pocket 불러오는 중...
       </div>
     );
   }
 
   const activeTitle = activeTab
-    ? activeTab.path.split('/').pop()?.replace(/\.md$/i, '') ?? activeTab.path
-    : 'Obsidian';
+    ? activeTab.path.split('/').pop()?.replace(/\.(md|base)$/i, '') ?? activeTab.path
+    : 'Vault Pocket';
   const canGoBack = Boolean(activeTab && activeTab.historyIndex > 0);
   const canGoForward = Boolean(activeTab && activeTab.historyIndex < activeTab.history.length - 1);
 
   return (
-    <div className="flex h-full w-full flex-col overflow-hidden bg-[var(--bg)] text-[var(--ink)]">
-      {/* ============================================================
-          MOBILE TOP HEADER (Pure Obsidian Mobile Style)
-         ============================================================ */}
-      <header className="flex h-11 shrink-0 items-center justify-between gap-1.5 border-b border-[var(--border)] bg-[var(--surface)] px-2 md:hidden">
-        <button
-          type="button"
-          onClick={() => setMobileLeftOpen(true)}
-          className="rounded-lg p-1.5 text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
-          aria-label="파일 탐색기 열기"
-        >
-          <PanelLeft className="h-5 w-5" />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setPaletteMode('switcher')}
-          className="min-w-0 flex-1 truncate px-1 text-center text-sm font-semibold text-[var(--ink)]"
-        >
-          {activeTitle}
-        </button>
-
-        <div className="flex shrink-0 items-center gap-0.5">
-          {activeTab && (
+    <div className="flex h-full w-full justify-center bg-[var(--surface)]">
+      {/* Mobile-First App Frame (100% full screen on phones, clean phone-width frame on large screens) */}
+      <div
+        onTouchStart={handleTouchStart}
+        onTouchEnd={handleTouchEnd}
+        className="flex h-full w-full max-w-[560px] flex-col overflow-hidden bg-[var(--bg)] text-[var(--ink)] shadow-xl sm:border-x sm:border-[var(--border)]"
+      >
+        {/* ============================================================
+            ANDROID APP TOP BAR
+           ============================================================ */}
+        <header className="flex h-12 shrink-0 items-center justify-between gap-1.5 border-b border-[var(--border)] bg-[var(--surface)] px-2 pt-[env(safe-area-inset-top)]">
+          <div className="flex shrink-0 items-center gap-0.5">
             <button
               type="button"
-              onClick={() =>
-                setTabViewMode(activeTab.id, activeTab.viewMode === 'read' ? 'live' : 'read')
-              }
-              className="rounded-lg p-1.5 text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
-              aria-label={activeTab.viewMode === 'read' ? '편집 모드' : '읽기 모드'}
+              onClick={() => setLeftDrawerOpen(true)}
+              className="relative rounded-xl p-2 text-[var(--ink)] active:bg-[var(--surface-subtle)]"
+              aria-label="탐색기 열기"
             >
-              {activeTab.viewMode === 'read' ? (
-                <PencilLine className="h-4 w-4 text-[var(--accent)]" />
-              ) : (
-                <BookOpen className="h-4 w-4" />
-              )}
+              <Menu className="h-5 w-5" />
+              {/* Live sync status dot */}
+              <span
+                className={`absolute right-1.5 top-1.5 h-2 w-2 rounded-full ${
+                  !isOnline
+                    ? 'bg-amber-500'
+                    : conflicts.length > 0
+                      ? 'bg-red-500'
+                      : isSyncing
+                        ? 'animate-pulse bg-[var(--accent)]'
+                        : pendingOps.length > 0
+                          ? 'bg-amber-400'
+                          : 'bg-emerald-500'
+                }`}
+              />
             </button>
-          )}
 
-          <button
-            type="button"
-            onClick={() => setMobileTabsOpen(true)}
-            className="inline-flex h-7 min-w-[28px] items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--surface-subtle)] px-1.5 font-mono text-[11px] font-bold text-[var(--ink)]"
-            aria-label="열린 탭 목록"
-          >
-            {tabs.length}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setMobileRightOpen(true)}
-            className="rounded-lg p-1.5 text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
-            aria-label="개요 및 백링크 열기"
-          >
-            <PanelRight className="h-5 w-5" />
-          </button>
-        </div>
-      </header>
-
-      {/* ============================================================
-          MAIN WORKSPACE BODY (Ribbon + Left + Tabs/Panes + Right)
-         ============================================================ */}
-      <div className="flex min-h-0 flex-1 overflow-hidden">
-        {/* Desktop Far-Left Ribbon */}
-        <aside className="hidden w-11 shrink-0 flex-col items-center justify-between border-r border-[var(--border)] bg-[var(--surface)] py-2 md:flex">
-          <div className="flex flex-col items-center gap-1">
             <button
               type="button"
-              onClick={() => setLeftOpen((v) => !v)}
-              className={`rounded-lg p-2 transition-colors ${
-                leftOpen
-                  ? 'bg-[var(--surface-subtle)] text-[var(--ink)]'
-                  : 'text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]'
-              }`}
-              title="사이드바 토글 (⌘\\)"
+              disabled={!canGoBack}
+              onClick={() => activeTab && tabGoBack(activeTab.id)}
+              className="rounded-xl p-1.5 text-[var(--muted)] active:bg-[var(--surface-subtle)] disabled:opacity-25"
+              aria-label="뒤로"
             >
-              <PanelLeft className="h-4 w-4" />
+              <ArrowLeft className="h-4 w-4" />
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setPaletteMode('switcher')}
+            className="min-w-0 flex-1 truncate px-1 text-center text-sm font-semibold text-[var(--ink)] active:opacity-70"
+          >
+            {activeTitle}
+          </button>
+
+          <div className="flex shrink-0 items-center gap-1">
+            {activeTab && (
+              <button
+                type="button"
+                onClick={() =>
+                  setTabViewMode(activeTab.id, NEXT_VIEW_MODE[activeTab.viewMode])
+                }
+                className="inline-flex h-8 items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-2 text-[11px] font-semibold text-[var(--ink)] active:bg-[var(--surface-subtle)]"
+                aria-label="보기 모드 전환"
+              >
+                {activeTab.viewMode === 'live' ? (
+                  <>
+                    <PencilLine className="h-3.5 w-3.5 text-[var(--accent)]" />
+                    <span>Live</span>
+                  </>
+                ) : activeTab.viewMode === 'read' ? (
+                  <>
+                    <BookOpen className="h-3.5 w-3.5 text-emerald-500" />
+                    <span>Read</span>
+                  </>
+                ) : (
+                  <>
+                    <Code2 className="h-3.5 w-3.5 text-amber-500" />
+                    <span>Src</span>
+                  </>
+                )}
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setTabsSheetOpen(true)}
+              className="inline-flex h-8 min-w-[30px] items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--bg)] px-1.5 font-mono text-xs font-bold text-[var(--ink)] active:bg-[var(--surface-subtle)]"
+              aria-label="열린 탭 목록"
+            >
+              {tabs.length}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setRightDrawerOpen(true)}
+              className="rounded-xl p-2 text-[var(--muted)] active:bg-[var(--surface-subtle)]"
+              aria-label="개요 및 백링크"
+            >
+              <PanelRight className="h-5 w-5" />
+            </button>
+          </div>
+        </header>
+
+        {/* One-Tap Android WebAPK Install Banner */}
+        {canInstall && !dismissInstallBanner && (
+          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--accent-soft)] px-3 py-2 text-xs">
+            <div className="min-w-0 flex-1">
+              <span className="font-semibold text-[var(--ink)]">안드로이드 앱으로 설치</span>
+              <span className="ml-1.5 text-[var(--muted)]">홈 화면·공유 메뉴 바로 연동</span>
+            </div>
+            <button
+              type="button"
+              onClick={async () => {
+                const ok = await promptInstall();
+                if (ok) pushToast('Vault Pocket이 앱으로 설치되었습니다!', 'success');
+              }}
+              className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-white active:scale-95"
+            >
+              <Download className="h-3.5 w-3.5" />
+              설치
+            </button>
+            <button
+              type="button"
+              onClick={() => setDismissInstallBanner(true)}
+              className="rounded-lg p-1 text-[var(--muted)]"
+              aria-label="닫기"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+
+        {/* Conflict quick alert strip */}
+        {conflicts.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setSettingsOpen(true)}
+            className="flex shrink-0 items-center justify-center gap-1.5 border-b border-amber-500/30 bg-amber-500/15 py-1.5 text-xs font-semibold text-amber-600 dark:text-amber-300"
+          >
+            <AlertTriangle className="h-3.5 w-3.5" />
+            동기화 충돌 {conflicts.length}건 — 탭해서 해결
+          </button>
+        )}
+
+        {/* ============================================================
+            MAIN FULL-SCREEN MOBILE NOTE CANVAS
+           ============================================================ */}
+        <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          {activeTab && (
+            <ObsidianPane
+              key={activeTab.id}
+              tab={activeTab}
+              keyboardOpen={keyboardOpen}
+            />
+          )}
+        </main>
+
+        {/* ============================================================
+            ANDROID THUMB-ZONE 5-BUTTON BOTTOM BAR (hidden while typing)
+           ============================================================ */}
+        {!keyboardOpen && (
+          <nav
+            aria-label="모바일 하단 탐색 바"
+            className="flex h-15 shrink-0 items-center justify-around border-t border-[var(--border)] bg-[var(--surface)] px-2 pb-[env(safe-area-inset-bottom)]"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setLeftTab('files');
+                setLeftDrawerOpen(true);
+              }}
+              className="flex flex-col items-center gap-0.5 rounded-xl px-3 py-1.5 text-[var(--muted)] active:bg-[var(--surface-subtle)] active:text-[var(--ink)]"
+            >
+              <FolderOpen className="h-5 w-5" />
+              <span className="text-[10px] font-medium">파일</span>
             </button>
 
             <button
               type="button"
               onClick={() => setPaletteMode('switcher')}
-              className="rounded-lg p-2 text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
-              title="빠른 전환 (⌘O)"
+              className="flex flex-col items-center gap-0.5 rounded-xl px-3 py-1.5 text-[var(--muted)] active:bg-[var(--surface-subtle)] active:text-[var(--ink)]"
             >
-              <Search className="h-4 w-4" />
+              <Search className="h-5 w-5" />
+              <span className="text-[10px] font-medium">검색</span>
             </button>
 
+            {/* Center Prominent Quick Capture (+) */}
             <button
               type="button"
-              onClick={() => setPaletteMode('commands')}
-              className="rounded-lg p-2 text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
-              title="명령 팔레트 (⌘P)"
+              onClick={() => {
+                setCaptureInitialText('');
+                setCaptureOpen(true);
+              }}
+              aria-label="빠른 기록 · 할 일 · 새 노트"
+              className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[var(--accent)] text-white shadow-md shadow-[var(--accent)]/30 transition-transform active:scale-90"
             >
-              <Command className="h-4 w-4" />
+              <Plus className="h-6 w-6" />
             </button>
 
             <button
               type="button"
               onClick={() => openDailyNote()}
-              className="rounded-lg p-2 text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
-              title="오늘 하루기록 열기"
+              className="flex flex-col items-center gap-0.5 rounded-xl px-3 py-1.5 text-[var(--muted)] active:bg-[var(--surface-subtle)] active:text-[var(--accent)]"
             >
-              <Calendar className="h-4 w-4" />
+              <Calendar className="h-5 w-5" />
+              <span className="text-[10px] font-medium">오늘</span>
             </button>
 
             <button
               type="button"
-              onClick={() => setTemplatesOpen(true)}
-              className="rounded-lg p-2 text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
-              title="템플릿 삽입"
+              onClick={() => setPaletteMode('commands')}
+              className="relative flex flex-col items-center gap-0.5 rounded-xl px-3 py-1.5 text-[var(--muted)] active:bg-[var(--surface-subtle)] active:text-[var(--ink)]"
             >
-              <Sparkles className="h-4 w-4" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setLeftTab('bookmarks');
-                setLeftOpen(true);
-              }}
-              className="rounded-lg p-2 text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
-              title="북마크"
-            >
-              <Bookmark className="h-4 w-4" />
-            </button>
-          </div>
-
-          <div className="flex flex-col items-center gap-1">
-            <button
-              type="button"
-              onClick={() => void syncNow(true)}
-              disabled={isSyncing}
-              className="relative rounded-lg p-2 text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
-              title="지금 동기화"
-            >
-              <RefreshCw className={`h-4 w-4 ${isSyncing ? 'animate-spin text-[var(--accent)]' : ''}`} />
-              {pendingOps.length > 0 && (
-                <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-amber-500" />
+              <MoreHorizontal className="h-5 w-5" />
+              <span className="text-[10px] font-medium">도구</span>
+              {(pendingOps.length > 0 || conflicts.length > 0) && (
+                <span className="absolute right-2.5 top-1.5 h-2 w-2 rounded-full bg-amber-500" />
               )}
             </button>
-
-            <button
-              type="button"
-              onClick={() => setSettingsOpen(true)}
-              className="rounded-lg p-2 text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
-              title="설정 (⌘,)"
-            >
-              <Settings className="h-4 w-4" />
-            </button>
-          </div>
-        </aside>
-
-        {/* Desktop Left Sidebar */}
-        {leftOpen && (
-          <aside className="hidden w-[264px] shrink-0 border-r border-[var(--border)] md:block">
-            <LeftSidebar activePanel={leftTab} onSelectPanel={setLeftTab} />
-          </aside>
+          </nav>
         )}
 
-        {/* Center Tabs + Panes */}
-        <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
-          {/* Desktop Obsidian Tab Strip */}
-          <div className="hidden h-9 shrink-0 items-center justify-between border-b border-[var(--border)] bg-[var(--surface)] px-1 md:flex">
-            <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto">
-              {tabs.map((tab) => {
-                const isActive = activeTab?.id === tab.id;
-                const isSplit = splitTab?.id === tab.id;
-                const label = tab.path.split('/').pop()?.replace(/\.md$/i, '') ?? tab.path;
-                return (
-                  <div
-                    key={tab.id}
-                    onClick={() => activateTab(tab.id)}
-                    className={`group flex h-7 max-w-[200px] shrink-0 cursor-pointer items-center gap-1.5 rounded-t-md border-b-2 px-2.5 text-xs transition-colors ${
-                      isActive
-                        ? 'border-[var(--accent)] bg-[var(--bg)] font-semibold text-[var(--ink)]'
-                        : isSplit
-                          ? 'border-[var(--accent)]/40 bg-[var(--surface-subtle)]/80 text-[var(--ink)]'
-                          : 'border-transparent text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]'
-                    }`}
-                  >
-                    <FileText className="h-3 w-3 shrink-0 opacity-65" />
-                    <span className="truncate">{label}</span>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        closeTab(tab.id);
-                      }}
-                      className="rounded p-0.5 opacity-0 hover:bg-[var(--surface-subtle)] group-hover:opacity-100"
-                      aria-label="탭 닫기"
-                    >
-                      <X className="h-3 w-3" />
-                    </button>
-                  </div>
-                );
-              })}
-
-              <button
-                type="button"
-                onClick={() => setPaletteMode('switcher')}
-                className="ml-0.5 rounded-md p-1 text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
-                title="새 탭 열기 (⌘O)"
-              >
-                <Plus className="h-3.5 w-3.5" />
-              </button>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setRightOpen((v) => !v)}
-              className={`ml-1 rounded-md p-1.5 transition-colors ${
-                rightOpen
-                  ? 'bg-[var(--surface-subtle)] text-[var(--ink)]'
-                  : 'text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]'
-              }`}
-              title="오른쪽 사이드바 토글 (⌘⇧\\)"
+        {/* ============================================================
+            LEFT DRAWER (Files / Search / Bookmarks / Tags + Sync/Settings)
+           ============================================================ */}
+        {leftDrawerOpen && (
+          <div
+            className="fixed inset-0 z-40 flex bg-black/55 backdrop-blur-xs"
+            onClick={() => setLeftDrawerOpen(false)}
+          >
+            <div
+              className="flex h-full w-[86vw] max-w-[340px] flex-col border-r border-[var(--border)] bg-[var(--surface)] shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
             >
-              <PanelRight className="h-4 w-4" />
-            </button>
-          </div>
-
-          {/* Primary + Optional Split Pane */}
-          <div className="flex min-h-0 flex-1 overflow-hidden">
-            {activeTab && (
-              <ObsidianPane
-                key={activeTab.id}
-                tab={activeTab}
-                isPrimary={true}
-                canSplit={!splitTab}
-              />
-            )}
-
-            {splitTab && (
-              <div className="hidden min-w-0 flex-1 border-l border-[var(--border)] md:flex">
-                <ObsidianPane
-                  key={splitTab.id}
-                  tab={splitTab}
-                  isPrimary={false}
-                  onCloseSplit={closeSplit}
-                  onFocusPane={() => activateTab(splitTab.id)}
+              <div className="flex-1 overflow-hidden">
+                <LeftSidebar
+                  activePanel={leftTab}
+                  onSelectPanel={setLeftTab}
+                  onSelectItem={() => setLeftDrawerOpen(false)}
                 />
               </div>
-            )}
-          </div>
-        </main>
 
-        {/* Desktop Right Sidebar */}
-        {rightOpen && (
-          <aside className="hidden w-[252px] shrink-0 border-l border-[var(--border)] md:block">
-            <RightSidebar activePanel={rightTab} onSelectPanel={setRightTab} />
-          </aside>
+              <div className="flex items-center justify-between border-t border-[var(--border)] px-3 py-2.5 pb-[calc(0.65rem+env(safe-area-inset-bottom))]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLeftDrawerOpen(false);
+                    void syncNow(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--surface-subtle)] px-3 py-2 text-xs font-semibold text-[var(--ink)]"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin text-[var(--accent)]' : ''}`} />
+                  {isSyncing ? '동기화 중...' : '지금 동기화'}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLeftDrawerOpen(false);
+                    setSettingsOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--surface-subtle)] px-3 py-2 text-xs font-semibold text-[var(--ink)]"
+                >
+                  <Settings className="h-3.5 w-3.5" />
+                  설정
+                </button>
+              </div>
+            </div>
+          </div>
         )}
-      </div>
 
-      {/* ============================================================
-          DESKTOP OBSIDIAN STATUS BAR
-         ============================================================ */}
-      <footer className="hidden h-6 shrink-0 items-center justify-between border-t border-[var(--border)] bg-[var(--surface)] px-3 text-[11px] text-[var(--muted)] md:flex">
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => setSettingsOpen(true)}
-            className="flex items-center gap-1 hover:text-[var(--ink)]"
+        {/* ============================================================
+            RIGHT DRAWER (Outline / Backlinks / Outgoing Links & Vouchers)
+           ============================================================ */}
+        {rightDrawerOpen && (
+          <div
+            className="fixed inset-0 z-40 flex justify-end bg-black/55 backdrop-blur-xs"
+            onClick={() => setRightDrawerOpen(false)}
           >
-            {!isOnline ? (
-              <CloudOff className="h-3 w-3 text-amber-500" />
-            ) : (
-              <Cloud
-                className={`h-3 w-3 ${isConnected ? 'text-emerald-500' : 'text-[var(--muted)]'}`}
-              />
-            )}
-            <span>
-              {!isOnline
-                ? '오프라인'
-                : isConnected
-                  ? `${config.owner}/${config.repo}`
-                  : '샘플 모드 (설정에서 연결)'}
-            </span>
-          </button>
-
-          {conflicts.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setSettingsOpen(true)}
-              className="flex items-center gap-1 font-semibold text-amber-500 hover:underline"
+            <div
+              className="flex h-full w-[82vw] max-w-[320px] flex-col border-l border-[var(--border)] bg-[var(--surface)] shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
             >
-              <AlertTriangle className="h-3 w-3" />
-              충돌 {conflicts.length}건
-            </button>
-          )}
-
-          {pendingOps.length > 0 && conflicts.length === 0 && (
-            <span className="font-mono text-[var(--accent)]">
-              {isSyncing ? '동기화 중...' : `대기 ${pendingOps.length}건`}
-            </span>
-          )}
-        </div>
-
-        <div className="flex items-center gap-3 font-mono">
-          <span>
-            Ln {activeStats.line}, Col {activeStats.col}
-          </span>
-          <span>{activeStats.words.toLocaleString()} words</span>
-          <span>{activeStats.chars.toLocaleString()} chars</span>
-          <span className="uppercase text-[10px]">
-            {activeTab?.viewMode === 'read'
-              ? 'Reading'
-              : activeTab?.viewMode === 'source'
-                ? 'Source'
-                : 'Live Preview'}
-          </span>
-        </div>
-      </footer>
-
-      {/* ============================================================
-          MOBILE OBSIDIAN 5-BUTTON BOTTOM BAR
-         ============================================================ */}
-      <nav
-        aria-label="Obsidian 모바일 하단 바"
-        className="flex h-13 shrink-0 items-center justify-around border-t border-[var(--border)] bg-[var(--surface)] px-2 pb-[env(safe-area-inset-bottom)] md:hidden"
-      >
-        <button
-          type="button"
-          disabled={!canGoBack}
-          onClick={() => activeTab && tabGoBack(activeTab.id)}
-          className="rounded-xl p-2 text-[var(--muted)] active:bg-[var(--surface-subtle)] disabled:opacity-30"
-          aria-label="뒤로"
-        >
-          <ArrowLeft className="h-5 w-5" />
-        </button>
-
-        <button
-          type="button"
-          disabled={!canGoForward}
-          onClick={() => activeTab && tabGoForward(activeTab.id)}
-          className="rounded-xl p-2 text-[var(--muted)] active:bg-[var(--surface-subtle)] disabled:opacity-30"
-          aria-label="앞으로"
-        >
-          <ArrowRight className="h-5 w-5" />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => openDailyNote()}
-          className="rounded-xl p-2 text-[var(--accent)] active:bg-[var(--surface-subtle)]"
-          aria-label="오늘 하루기록"
-        >
-          <Calendar className="h-5 w-5" />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setPaletteMode('switcher')}
-          className="rounded-xl p-2 text-[var(--muted)] active:bg-[var(--surface-subtle)]"
-          aria-label="빠른 전환"
-        >
-          <Search className="h-5 w-5" />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setPaletteMode('commands')}
-          className="relative rounded-xl p-2 text-[var(--muted)] active:bg-[var(--surface-subtle)]"
-          aria-label="명령 팔레트 및 설정"
-        >
-          <Command className="h-5 w-5" />
-          {(pendingOps.length > 0 || conflicts.length > 0) && (
-            <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-amber-500" />
-          )}
-        </button>
-      </nav>
-
-      {/* ============================================================
-          MOBILE DRAWERS (Left Sidebar / Right Sidebar / Open Tabs)
-         ============================================================ */}
-      {mobileLeftOpen && (
-        <div
-          className="fixed inset-0 z-40 flex bg-black/50 backdrop-blur-xs md:hidden"
-          onClick={() => setMobileLeftOpen(false)}
-        >
-          <div
-            className="flex h-full w-[82vw] max-w-[320px] flex-col border-r border-[var(--border)] bg-[var(--surface)] shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex-1 overflow-hidden">
-              <LeftSidebar
-                activePanel={leftTab}
-                onSelectPanel={setLeftTab}
-                onSelectItem={() => setMobileLeftOpen(false)}
-              />
-            </div>
-            <div className="flex items-center justify-between border-t border-[var(--border)] px-3 py-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileLeftOpen(false);
-                  void syncNow(true);
-                }}
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--muted)]"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
-                동기화
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileLeftOpen(false);
-                  setSettingsOpen(true);
-                }}
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--muted)]"
-              >
-                <Settings className="h-3.5 w-3.5" />
-                설정
-              </button>
+              <div className="flex-1 overflow-hidden">
+                <RightSidebar
+                  activePanel={rightTab}
+                  onSelectPanel={setRightTab}
+                  onSelectItem={() => setRightDrawerOpen(false)}
+                />
+              </div>
+              <div className="flex items-center justify-between border-t border-[var(--border)] px-3 py-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
+                <button
+                  type="button"
+                  disabled={!canGoBack}
+                  onClick={() => activeTab && tabGoBack(activeTab.id)}
+                  className="inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-medium text-[var(--muted)] disabled:opacity-30"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  뒤로
+                </button>
+                <button
+                  type="button"
+                  disabled={!canGoForward}
+                  onClick={() => activeTab && tabGoForward(activeTab.id)}
+                  className="inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-medium text-[var(--muted)] disabled:opacity-30"
+                >
+                  앞으로
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {mobileRightOpen && (
-        <div
-          className="fixed inset-0 z-40 flex justify-end bg-black/50 backdrop-blur-xs md:hidden"
-          onClick={() => setMobileRightOpen(false)}
-        >
+        {/* ============================================================
+            OPEN TABS BOTTOM SHEET
+           ============================================================ */}
+        {tabsSheetOpen && (
           <div
-            className="h-full w-[80vw] max-w-[300px] border-l border-[var(--border)] bg-[var(--surface)] shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-40 flex items-end justify-center bg-black/55 backdrop-blur-xs"
+            onClick={() => setTabsSheetOpen(false)}
           >
-            <RightSidebar
-              activePanel={rightTab}
-              onSelectPanel={setRightTab}
-              onSelectItem={() => setMobileRightOpen(false)}
-            />
-          </div>
-        </div>
-      )}
-
-      {mobileTabsOpen && (
-        <div
-          className="fixed inset-0 z-40 flex items-end bg-black/50 backdrop-blur-xs md:hidden"
-          onClick={() => setMobileTabsOpen(false)}
-        >
-          <div
-            className="w-full rounded-t-2xl border-t border-[var(--border)] bg-[var(--surface)] p-4 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="mb-3 flex items-center justify-between">
-              <span className="inline-flex items-center gap-1.5 text-sm font-bold text-[var(--ink)]">
-                <Layers className="h-4 w-4 text-[var(--accent)]" />
-                열린 탭 ({tabs.length})
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileTabsOpen(false);
-                  setPaletteMode('switcher');
-                }}
-                className="inline-flex items-center gap-1 rounded-lg bg-[var(--accent)] px-2.5 py-1 text-xs font-semibold text-white"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                새 탭
-              </button>
-            </div>
-            <div className="max-h-[45vh] space-y-1.5 overflow-y-auto">
-              {tabs.map((tab) => {
-                const isActive = activeTab?.id === tab.id;
-                const label = tab.path.split('/').pop()?.replace(/\.md$/i, '') ?? tab.path;
-                return (
-                  <div
-                    key={tab.id}
-                    onClick={() => {
-                      activateTab(tab.id);
-                      setMobileTabsOpen(false);
-                    }}
-                    className={`flex items-center justify-between rounded-xl border px-3 py-2.5 ${
-                      isActive
-                        ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
-                        : 'border-[var(--border)] bg-[var(--bg)]'
-                    }`}
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-xs font-semibold text-[var(--ink)]">
-                        {label}
-                      </div>
-                      <div className="truncate text-[10px] text-[var(--muted)]">{tab.path}</div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        closeTab(tab.id);
+            <div
+              className="w-full max-w-[560px] rounded-t-3xl border-t border-[var(--border)] bg-[var(--surface)] p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-[var(--border-strong)]" />
+              <div className="mb-3 flex items-center justify-between">
+                <span className="inline-flex items-center gap-1.5 text-sm font-bold text-[var(--ink)]">
+                  <Layers className="h-4 w-4 text-[var(--accent)]" />
+                  열린 탭 ({tabs.length})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTabsSheetOpen(false);
+                    setPaletteMode('switcher');
+                  }}
+                  className="inline-flex items-center gap-1 rounded-xl bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-white"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  새 탭 열기
+                </button>
+              </div>
+              <div className="max-h-[50vh] space-y-1.5 overflow-y-auto">
+                {tabs.map((tab) => {
+                  const isActive = activeTab?.id === tab.id;
+                  const label = tab.path.split('/').pop()?.replace(/\.(md|base)$/i, '') ?? tab.path;
+                  return (
+                    <div
+                      key={tab.id}
+                      onClick={() => {
+                        activateTab(tab.id);
+                        setTabsSheetOpen(false);
                       }}
-                      className="ml-2 rounded-md p-1 text-[var(--muted)] hover:bg-[var(--surface-subtle)]"
+                      className={`flex items-center justify-between rounded-2xl border px-3.5 py-3 ${
+                        isActive
+                          ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                          : 'border-[var(--border)] bg-[var(--bg)]'
+                      }`}
                     >
-                      <X className="h-4 w-4" />
-                    </button>
-                  </div>
-                );
-              })}
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-sm font-semibold text-[var(--ink)]">
+                          {label}
+                        </div>
+                        <div className="truncate text-[11px] text-[var(--muted)]">{tab.path}</div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          closeTab(tab.id);
+                        }}
+                        className="ml-2 rounded-xl p-1.5 text-[var(--muted)] active:bg-[var(--surface-subtle)]"
+                        aria-label="탭 닫기"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </div>
+        )}
+
+        {/* ============================================================
+            MODALS & QUICK CAPTURE SHEET
+           ============================================================ */}
+        {captureOpen && (
+          <QuickCaptureSheet
+            initialText={captureInitialText}
+            onClose={() => setCaptureOpen(false)}
+            onOpenTemplates={() => setTemplatesOpen(true)}
+          />
+        )}
+
+        {paletteMode && (
+          <CommandPaletteModal
+            mode={paletteMode}
+            onClose={() => setPaletteMode(null)}
+            onOpenTemplates={() => setTemplatesOpen(true)}
+            onOpenSettings={() => setSettingsOpen(true)}
+            onToggleLeftSidebar={() => setLeftDrawerOpen((v) => !v)}
+            onToggleRightSidebar={() => setRightDrawerOpen((v) => !v)}
+          />
+        )}
+
+        {templatesOpen && <TemplatePickerModal onClose={() => setTemplatesOpen(false)} />}
+        {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}
+        <VoucherModal />
+        <ConflictModal />
+
+        {/* Mobile Toast stack */}
+        <div className="pointer-events-none fixed bottom-20 left-1/2 z-50 flex w-[92vw] max-w-[440px] -translate-x-1/2 flex-col items-center gap-1.5">
+          {toasts.map((toast) => (
+            <div
+              key={toast.id}
+              className={`pointer-events-auto rounded-2xl border px-4 py-2.5 text-xs font-semibold shadow-xl backdrop-blur ${
+                toast.tone === 'error'
+                  ? 'border-red-500/40 bg-red-600 text-white'
+                  : toast.tone === 'warning'
+                    ? 'border-amber-500/40 bg-amber-500 text-white'
+                    : toast.tone === 'success'
+                      ? 'border-emerald-500/40 bg-emerald-600 text-white'
+                      : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)]'
+              }`}
+            >
+              {toast.text}
+            </div>
+          ))}
         </div>
-      )}
-
-      {/* ============================================================
-          OBSIDIAN MODALS & TOASTS
-         ============================================================ */}
-      {paletteMode && (
-        <CommandPaletteModal
-          mode={paletteMode}
-          onClose={() => setPaletteMode(null)}
-          onOpenTemplates={() => setTemplatesOpen(true)}
-          onOpenSettings={() => setSettingsOpen(true)}
-          onToggleLeftSidebar={() => setLeftOpen((v) => !v)}
-          onToggleRightSidebar={() => setRightOpen((v) => !v)}
-        />
-      )}
-      {templatesOpen && <TemplatePickerModal onClose={() => setTemplatesOpen(false)} />}
-      {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}
-      <VoucherModal />
-      <ConflictModal />
-
-      {/* Toast stack */}
-      <div className="pointer-events-none fixed bottom-16 right-4 z-50 flex flex-col gap-1.5 md:bottom-9">
-        {toasts.map((toast) => (
-          <div
-            key={toast.id}
-            className={`pointer-events-auto max-w-xs rounded-xl border px-3 py-2 text-xs font-medium shadow-lg backdrop-blur ${
-              toast.tone === 'error'
-                ? 'border-red-500/40 bg-red-600 text-white'
-                : toast.tone === 'warning'
-                  ? 'border-amber-500/40 bg-amber-500 text-white'
-                  : toast.tone === 'success'
-                    ? 'border-emerald-500/40 bg-emerald-600 text-white'
-                    : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)]'
-            }`}
-          >
-            {toast.text}
-          </div>
-        ))}
       </div>
     </div>
   );
@@ -665,7 +609,7 @@ const ObsidianShell: React.FC = () => {
 
 export const App: React.FC = () => (
   <VaultProvider>
-    <ObsidianShell />
+    <MobileObsidianShell />
   </VaultProvider>
 );
 

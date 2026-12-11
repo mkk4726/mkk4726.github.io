@@ -1,17 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  ArrowLeft,
-  ArrowRight,
-  BookOpen,
-  Code2,
-  Columns2,
+  ChevronLeft,
+  ChevronRight,
   FilePlus2,
   Loader2,
-  PencilLine,
   RefreshCw,
   Star,
-  X,
 } from 'lucide-react';
 import type { CachedNote, WorkspaceTab } from '../types';
 import { useVault } from '../hooks/useVault';
@@ -21,27 +16,21 @@ import {
   setFrontmatterProperty,
 } from '../lib/frontmatter';
 import { countWordsAndChars } from '../lib/obsidianMeta';
+import { formatDateISO, getKoreanWeekday, shiftDateISO } from '../lib/dates';
 import { resolveVaultTarget } from '../lib/wikilink';
 import { PropertiesEditor } from './PropertiesEditor';
 import { ObsidianEditor, type ObsidianEditorHandle } from './ObsidianEditor';
 import { MarkdownView } from './MarkdownView';
-import { QuickLogBar } from './QuickLogBar';
 import { BaseView } from './BaseView';
 
 interface ObsidianPaneProps {
   tab: WorkspaceTab;
-  isPrimary: boolean;
-  canSplit?: boolean;
-  onCloseSplit?: () => void;
-  onFocusPane?: () => void;
+  keyboardOpen?: boolean;
 }
 
 export const ObsidianPane: React.FC<ObsidianPaneProps> = ({
   tab,
-  isPrimary,
-  canSplit = false,
-  onCloseSplit,
-  onFocusPane,
+  keyboardOpen = false,
 }) => {
   const {
     config,
@@ -54,15 +43,12 @@ export const ObsidianPane: React.FC<ObsidianPaneProps> = ({
     getNote,
     saveNote,
     createDailyNote,
-    quickLogToday,
     toggleCheckbox,
     togglePin,
     openTab,
+    openDailyNote,
     openVoucher,
-    splitActiveTab,
     setTabViewMode,
-    tabGoBack,
-    tabGoForward,
     setActiveConflict,
     setActiveNoteSnapshot,
     setActiveStats,
@@ -104,6 +90,8 @@ export const ObsidianPane: React.FC<ObsidianPaneProps> = ({
     return null;
   }, [tab.path, config.dailyFolder]);
 
+  const todayISO = formatDateISO(new Date(), config.timezone);
+
   const flushDirtyIfNeeded = useCallback(
     async (targetPath: string, contentToSave: string) => {
       if (contentToSave === loadedContentRef.current) return;
@@ -131,7 +119,6 @@ export const ObsidianPane: React.FC<ObsidianPaneProps> = ({
       if (!active) return;
       setNote(loaded);
       const nextContent = loaded?.content ?? '';
-      // Avoid clobbering active unsaved typing if same path and user has local edits
       if (loadedPathRef.current === tab.path && draftRef.current !== loadedContentRef.current) {
         setLoading(false);
         return;
@@ -145,15 +132,14 @@ export const ObsidianPane: React.FC<ObsidianPaneProps> = ({
     };
   }, [tab.path, noteRevision, getNote]);
 
-  // Publish live snapshot & stats for Right Sidebar & Status Bar when this is the primary pane
+  // Publish live snapshot & stats for Right Drawer
   useEffect(() => {
-    if (!isPrimary) return;
     setActiveNoteSnapshot(tab.path, draft);
     const { words, chars } = countWordsAndChars(draft);
     setActiveStats({ words, chars });
-  }, [isPrimary, tab.path, draft, setActiveNoteSnapshot, setActiveStats]);
+  }, [tab.path, draft, setActiveNoteSnapshot, setActiveStats]);
 
-  // Debounced auto-save (Obsidian-style: never lose edits!)
+  // Debounced auto-save
   const scheduleAutoSave = useCallback(
     (nextContent: string) => {
       if (autoSaveTimerRef.current) {
@@ -184,7 +170,6 @@ export const ObsidianPane: React.FC<ObsidianPaneProps> = ({
       const container = document.getElementById(`pane-scroll-${tab.id}`);
       const headings = container?.querySelectorAll('h1, h2, h3, h4, h5, h6');
       if (headings && headings.length > 0) {
-        // Approximate match by finding matching heading text at that line
         const lines = draft.split(/\r?\n/);
         const targetLineText = (lines[scrollToLineRequest.line - 1] ?? '')
           .replace(/^#+\s+/, '')
@@ -197,7 +182,6 @@ export const ObsidianPane: React.FC<ObsidianPaneProps> = ({
         }
       }
     } else {
-      // In Live Preview mode, body starts after rawFrontmatter lines
       const fmLines =
         tab.viewMode === 'live' && parsed.rawFrontmatter
           ? parsed.rawFrontmatter.split(/\r?\n/).length - 1
@@ -253,7 +237,7 @@ export const ObsidianPane: React.FC<ObsidianPaneProps> = ({
       const updated = setFrontmatterProperty(draft, key, value);
       setDraft(updated);
       loadedContentRef.current = updated;
-      const saved = await saveNote(tab.path, updated, `web: update property ${key}`);
+      const saved = await saveNote(tab.path, updated, `mobile: update property ${key}`);
       setNote(saved);
     },
     [draft, saveNote, tab.path],
@@ -264,7 +248,7 @@ export const ObsidianPane: React.FC<ObsidianPaneProps> = ({
       const updated = removeFrontmatterProperty(draft, key);
       setDraft(updated);
       loadedContentRef.current = updated;
-      const saved = await saveNote(tab.path, updated, `web: remove property ${key}`);
+      const saved = await saveNote(tab.path, updated, `mobile: remove property ${key}`);
       setNote(saved);
     },
     [draft, saveNote, tab.path],
@@ -312,7 +296,7 @@ export const ObsidianPane: React.FC<ObsidianPaneProps> = ({
 
   const handleCreateEmptyNote = async () => {
     const initial = `# ${title}\n\n`;
-    const created = await saveNote(tab.path, initial, `web: create ${title}.md`);
+    const created = await saveNote(tab.path, initial, `mobile: create ${title}.md`);
     setNote(created);
     loadedContentRef.current = created.content;
     setDraft(created.content);
@@ -325,288 +309,198 @@ export const ObsidianPane: React.FC<ObsidianPaneProps> = ({
   const title = fileName.replace(/\.(md|base)$/i, '');
   const folderTrail = pathParts.slice(0, -1).join(' / ');
 
-  const canGoBack = tab.historyIndex > 0;
-  const canGoForward = tab.historyIndex < tab.history.length - 1;
-
   return (
-    <div
-      onMouseDown={onFocusPane}
-      className="flex min-w-0 flex-1 flex-col bg-[var(--bg)]"
-    >
-      {/* Obsidian Pane Header (Desktop) */}
-      <div className="hidden h-9 shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--surface)]/70 px-2.5 md:flex">
-        <div className="flex min-w-0 items-center gap-1">
-          <button
-            type="button"
-            disabled={!canGoBack}
-            onClick={() => tabGoBack(tab.id)}
-            className="rounded p-1 text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)] disabled:opacity-30"
-            title="뒤로"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            disabled={!canGoForward}
-            onClick={() => tabGoForward(tab.id)}
-            className="rounded p-1 text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)] disabled:opacity-30"
-            title="앞으로"
-          >
-            <ArrowRight className="h-3.5 w-3.5" />
-          </button>
-          <div className="ml-1 flex min-w-0 items-center gap-1 text-xs">
-            {folderTrail && (
-              <span className="truncate text-[var(--muted)]">{folderTrail} /</span>
-            )}
-            <span className="truncate font-semibold text-[var(--ink)]">{title}</span>
+    <div id={`pane-scroll-${tab.id}`} className="flex-1 overflow-y-auto overscroll-y-contain px-4 py-3.5">
+      <div className="mx-auto w-full">
+        {/* Compact folder breadcrumb + note quick actions */}
+        <div className="mb-1 flex items-center justify-between gap-2">
+          <div className="min-w-0 truncate text-[11px] text-[var(--muted)]">
+            {folderTrail || '/'}
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
             {dirty && (
-              <span
-                className="ml-1 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent)]"
-                title="저장되지 않은 변경"
-              />
+              <span className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent)]">
+                편집 중
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => void togglePin(tab.path)}
+              className={`rounded-lg p-1.5 ${
+                isPinned ? 'text-amber-500' : 'text-[var(--muted)] active:bg-[var(--surface-subtle)]'
+              }`}
+              aria-label={isPinned ? '북마크 해제' : '북마크 추가'}
+            >
+              <Star className={`h-4 w-4 ${isPinned ? 'fill-amber-500' : ''}`} />
+            </button>
+            {isConnected && isOnline && (
+              <button
+                type="button"
+                onClick={handleRefreshRemote}
+                disabled={refreshing}
+                className="rounded-lg p-1.5 text-[var(--muted)] active:bg-[var(--surface-subtle)]"
+                aria-label="원격 새로고침"
+              >
+                <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
+              </button>
             )}
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-0.5">
-          {/* View Mode Switcher: Live Preview / Reading / Source */}
-          <div className="mr-1 flex items-center rounded-md border border-[var(--border)] bg-[var(--surface-subtle)] p-0.5">
+        {/* Inline Note Title */}
+        <h1 className="mb-2.5 text-[24px] font-bold leading-tight tracking-tight text-[var(--ink)]">
+          {title}
+        </h1>
+
+        {/* Daily Note Mobile Date Stepper */}
+        {dailyDateISO && (
+          <div className="mb-3 flex items-center justify-between rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-1.5 py-1">
             <button
               type="button"
-              onClick={() => setTabViewMode(tab.id, 'live')}
-              className={`rounded px-1.5 py-0.5 text-[11px] font-medium transition-colors ${
-                tab.viewMode === 'live'
-                  ? 'bg-[var(--surface)] text-[var(--accent)] shadow-xs'
-                  : 'text-[var(--muted)] hover:text-[var(--ink)]'
-              }`}
-              title="Live Preview (바로 편집)"
+              onClick={() => openDailyNote(shiftDateISO(dailyDateISO, -1))}
+              className="inline-flex items-center gap-0.5 rounded-xl px-2.5 py-1.5 text-xs font-medium text-[var(--muted)] active:bg-[var(--surface-subtle)]"
             >
-              <span className="inline-flex items-center gap-1">
-                <PencilLine className="h-3 w-3" />
-                Live
-              </span>
+              <ChevronLeft className="h-4 w-4" />
+              이전 날
             </button>
+
             <button
               type="button"
-              onClick={() => setTabViewMode(tab.id, 'read')}
-              className={`rounded px-1.5 py-0.5 text-[11px] font-medium transition-colors ${
-                tab.viewMode === 'read'
-                  ? 'bg-[var(--surface)] text-[var(--accent)] shadow-xs'
-                  : 'text-[var(--muted)] hover:text-[var(--ink)]'
-              }`}
-              title="Reading View (읽기 전용)"
+              onClick={() => openDailyNote(todayISO)}
+              className="rounded-xl px-2.5 py-1 font-mono text-xs font-semibold text-[var(--ink)] active:bg-[var(--surface-subtle)]"
             >
-              <span className="inline-flex items-center gap-1">
-                <BookOpen className="h-3 w-3" />
-                Read
-              </span>
+              {dailyDateISO.slice(5)} ({getKoreanWeekday(dailyDateISO)})
+              {dailyDateISO === todayISO && (
+                <span className="ml-1.5 rounded bg-[var(--accent-soft)] px-1.5 py-0.5 text-[10px] text-[var(--accent)]">
+                  오늘
+                </span>
+              )}
             </button>
+
             <button
               type="button"
-              onClick={() => setTabViewMode(tab.id, 'source')}
-              className={`rounded px-1.5 py-0.5 text-[11px] font-medium transition-colors ${
-                tab.viewMode === 'source'
-                  ? 'bg-[var(--surface)] text-[var(--accent)] shadow-xs'
-                  : 'text-[var(--muted)] hover:text-[var(--ink)]'
-              }`}
-              title="Source Mode (원문 YAML + Markdown)"
+              onClick={() => openDailyNote(shiftDateISO(dailyDateISO, 1))}
+              className="inline-flex items-center gap-0.5 rounded-xl px-2.5 py-1.5 text-xs font-medium text-[var(--muted)] active:bg-[var(--surface-subtle)]"
             >
-              <Code2 className="h-3 w-3" />
+              다음 날
+              <ChevronRight className="h-4 w-4" />
             </button>
           </div>
+        )}
 
-          <button
-            type="button"
-            onClick={() => void togglePin(tab.path)}
-            className={`rounded p-1 transition-colors ${
-              isPinned
-                ? 'text-amber-500'
-                : 'text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]'
+        {/* Sync / Conflict Notice */}
+        {pendingOp && (
+          <div
+            className={`mb-3 flex items-center justify-between rounded-2xl px-3 py-2.5 text-xs ${
+              pendingOp.status === 'conflict'
+                ? 'border border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-200'
+                : 'border border-[var(--border)] bg-[var(--surface-subtle)] text-[var(--muted)]'
             }`}
-            title={isPinned ? '북마크 해제' : '북마크 추가'}
           >
-            <Star className={`h-3.5 w-3.5 ${isPinned ? 'fill-amber-500' : ''}`} />
-          </button>
+            <span className="flex items-center gap-1.5">
+              {pendingOp.status === 'conflict' && <AlertTriangle className="h-4 w-4" />}
+              {pendingOp.status === 'conflict'
+                ? '원격 파일과 충돌이 감지되었습니다.'
+                : pendingOp.status === 'syncing'
+                  ? 'GitHub에 동기화 중...'
+                  : '동기화 대기 중 (로컬에 안전 저장됨)'}
+            </span>
+            {pendingOp.status === 'conflict' && (
+              <button
+                type="button"
+                onClick={() => setActiveConflict(pendingOp)}
+                className="rounded-lg bg-amber-500 px-2.5 py-1 font-semibold text-white"
+              >
+                해결
+              </button>
+            )}
+          </div>
+        )}
 
-          {isConnected && isOnline && (
-            <button
-              type="button"
-              onClick={handleRefreshRemote}
-              disabled={refreshing}
-              className="rounded p-1 text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
-              title="원격에서 새로고침"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-            </button>
-          )}
-
-          {canSplit && (
-            <button
-              type="button"
-              onClick={splitActiveTab}
-              className="rounded p-1 text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
-              title="오른쪽으로 분할"
-            >
-              <Columns2 className="h-3.5 w-3.5" />
-            </button>
-          )}
-
-          {onCloseSplit && (
-            <button
-              type="button"
-              onClick={onCloseSplit}
-              className="rounded p-1 text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
-              title="분할 닫기"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Scrollable Note Canvas */}
-      <div id={`pane-scroll-${tab.id}`} className="flex-1 overflow-y-auto px-4 py-4 md:px-10 md:py-6">
-        <div className="mx-auto w-full max-w-[760px]">
-          {/* Mobile breadcrumb */}
-          {folderTrail && (
-            <div className="mb-1 truncate text-[11px] text-[var(--muted)] md:hidden">
-              {folderTrail}
-            </div>
-          )}
-
-          {/* Inline Obsidian Note Title */}
-          <h1 className="mb-3 text-2xl font-bold tracking-tight text-[var(--ink)] md:text-[28px]">
-            {title}
-          </h1>
-
-          {/* Sync / Conflict Notice */}
-          {pendingOp && (
-            <div
-              className={`mb-3 flex items-center justify-between rounded-xl px-3 py-2 text-xs ${
-                pendingOp.status === 'conflict'
-                  ? 'border border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-200'
-                  : 'border border-[var(--border)] bg-[var(--surface-subtle)] text-[var(--muted)]'
-              }`}
-            >
-              <span className="flex items-center gap-1.5">
-                {pendingOp.status === 'conflict' && <AlertTriangle className="h-3.5 w-3.5" />}
-                {pendingOp.status === 'conflict'
-                  ? '원격 파일과 충돌이 감지되었습니다.'
-                  : pendingOp.status === 'syncing'
-                    ? 'GitHub에 커밋 중...'
-                    : '동기화 대기 중 (로컬에 안전하게 저장됨)'}
-              </span>
-              {pendingOp.status === 'conflict' && (
+        {loading ? (
+          <div className="flex items-center justify-center py-20 text-sm text-[var(--muted)]">
+            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            노트 불러오는 중...
+          </div>
+        ) : !note ? (
+          <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-7 text-center">
+            <p className="text-sm font-semibold text-[var(--ink)]">아직 생성되지 않은 노트입니다</p>
+            <p className="mt-1 break-all text-xs text-[var(--muted)]">{tab.path}</p>
+            <div className="mt-4 flex justify-center">
+              {dailyDateISO ? (
                 <button
                   type="button"
-                  onClick={() => setActiveConflict(pendingOp)}
-                  className="rounded-md bg-amber-500 px-2 py-0.5 font-semibold text-white"
+                  onClick={handleCreateDaily}
+                  className="inline-flex items-center gap-1.5 rounded-2xl bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-white active:scale-95"
                 >
-                  충돌 해결
+                  <FilePlus2 className="h-4 w-4" />
+                  하루기록 {dailyDateISO} 만들기
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleCreateEmptyNote}
+                  className="inline-flex items-center gap-1.5 rounded-2xl bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-white active:scale-95"
+                >
+                  <FilePlus2 className="h-4 w-4" />
+                  새 노트 만들기
                 </button>
               )}
             </div>
-          )}
+          </div>
+        ) : isBaseFile && tab.viewMode !== 'source' ? (
+          <div className="pb-16">
+            <BaseView basePath={tab.path} />
+          </div>
+        ) : (
+          <>
+            {/* Properties GUI Panel */}
+            {!isBaseFile && tab.viewMode !== 'source' && (
+              <PropertiesEditor
+                notePath={tab.path}
+                frontmatter={parsed.frontmatter}
+                onSetProperty={handleSetProperty}
+                onRemoveProperty={handleRemoveProperty}
+              />
+            )}
 
-          {loading ? (
-            <div className="flex items-center justify-center py-20 text-sm text-[var(--muted)]">
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              노트 불러오는 중...
-            </div>
-          ) : !note ? (
-            <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-8 text-center">
-              <p className="text-sm font-semibold text-[var(--ink)]">
-                아직 생성되지 않은 노트입니다
-              </p>
-              <p className="mt-1 text-xs text-[var(--muted)]">{tab.path}</p>
-              <div className="mt-4 flex justify-center gap-2">
-                {dailyDateISO ? (
-                  <button
-                    type="button"
-                    onClick={handleCreateDaily}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-white hover:opacity-90"
-                  >
-                    <FilePlus2 className="h-4 w-4" />
-                    하루기록 {dailyDateISO} 템플릿으로 만들기
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={handleCreateEmptyNote}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-white hover:opacity-90"
-                  >
-                    <FilePlus2 className="h-4 w-4" />
-                    새 노트 만들기
-                  </button>
-                )}
+            {/* Main Editor or Reading View */}
+            {tab.viewMode === 'read' ? (
+              <div className="pb-20">
+                <MarkdownView
+                  path={tab.path}
+                  markdown={draft}
+                  onToggleCheckbox={async (lineNumber) => {
+                    const updated = await toggleCheckbox(tab.path, lineNumber);
+                    if (updated) {
+                      setNote(updated);
+                      loadedContentRef.current = updated.content;
+                      setDraft(updated.content);
+                    }
+                  }}
+                />
               </div>
-            </div>
-          ) : isBaseFile && tab.viewMode !== 'source' ? (
-            <div className="pb-16">
-              <BaseView basePath={tab.path} />
-            </div>
-          ) : (
-            <>
-              {/* Properties GUI Panel (Live Preview & Reading View) */}
-              {!isBaseFile && tab.viewMode !== 'source' && (
-                <PropertiesEditor
-                  notePath={tab.path}
-                  frontmatter={parsed.frontmatter}
-                  onSetProperty={handleSetProperty}
-                  onRemoveProperty={handleRemoveProperty}
-                />
-              )}
-
-              {/* Main Editor or Reading View */}
-              {tab.viewMode === 'read' ? (
-                <div className="pb-16">
-                  <MarkdownView
-                    path={tab.path}
-                    markdown={draft}
-                    onToggleCheckbox={async (lineNumber) => {
-                      const updated = await toggleCheckbox(tab.path, lineNumber);
-                      if (updated) {
-                        setNote(updated);
-                        loadedContentRef.current = updated.content;
-                        setDraft(updated.content);
-                      }
-                    }}
-                  />
-                </div>
-              ) : (
-                <ObsidianEditor
-                  ref={editorRef}
-                  value={tab.viewMode === 'live' && !isBaseFile ? parsed.body : draft}
-                  livePreview={tab.viewMode === 'live' && !isBaseFile}
-                  contextNote={contextNote}
-                  onChange={tab.viewMode === 'live' && !isBaseFile ? handleBodyChange : handleFullSourceChange}
-                  onSave={handleSaveNow}
-                  onWikilinkClick={handleWikilinkClick}
-                  onCursorChange={isPrimary ? (pos) => setActiveStats(pos) : undefined}
-                  dirty={dirty}
-                  treeEntries={treeEntries}
-                />
-              )}
-
-              {/* Optional 1-tap Quick Log bar on Daily Notes */}
-              {dailyDateISO && tab.viewMode !== 'source' && (
-                <div className="mt-4 pb-8">
-                  <QuickLogBar
-                    onSubmit={async (text, withTs) => {
-                      if (dirty) {
-                        await flushDirtyIfNeeded(tab.path, draft);
-                      }
-                      const saved = await quickLogToday(dailyDateISO, text, withTs);
-                      setNote(saved);
-                      loadedContentRef.current = saved.content;
-                      setDraft(saved.content);
-                    }}
-                  />
-                </div>
-              )}
-            </>
-          )}
-        </div>
+            ) : (
+              <ObsidianEditor
+                ref={editorRef}
+                value={tab.viewMode === 'live' && !isBaseFile ? parsed.body : draft}
+                livePreview={tab.viewMode === 'live' && !isBaseFile}
+                keyboardOpen={keyboardOpen}
+                contextNote={contextNote}
+                onChange={
+                  tab.viewMode === 'live' && !isBaseFile
+                    ? handleBodyChange
+                    : handleFullSourceChange
+                }
+                onSave={handleSaveNow}
+                onWikilinkClick={handleWikilinkClick}
+                onCursorChange={(pos) => setActiveStats(pos)}
+                dirty={dirty}
+                treeEntries={treeEntries}
+              />
+            )}
+          </>
+        )}
       </div>
     </div>
   );

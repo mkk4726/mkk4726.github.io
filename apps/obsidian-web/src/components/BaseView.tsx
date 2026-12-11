@@ -92,6 +92,8 @@ export const BaseView: React.FC<BaseViewProps> = ({
   const [loading, setLoading] = useState(true);
   const [refreshTick, setRefreshTick] = useState(0);
   const [draggedPath, setDraggedPath] = useState<string | null>(null);
+  const [boardFilterCol, setBoardFilterCol] = useState<string>('ALL');
+  const [boardLayout, setBoardLayout] = useState<'list' | 'kanban'>('list');
   const [calendarYm, setCalendarYm] = useState(() => {
     const ctxDate = normalizeDateValue(contextNote?.frontmatter['날짜']);
     return ctxDate ? ctxDate.slice(0, 7) : new Date().toISOString().slice(0, 7);
@@ -351,8 +353,164 @@ export const BaseView: React.FC<BaseViewProps> = ({
       );
     }
 
+    const colCounts = new Map<string, number>();
+    for (const c of columns) colCounts.set(c, 0);
+    for (const r of visibleRows) {
+      const cv = String(getRowPropertyValue(r, colProp) ?? '');
+      colCounts.set(cv, (colCounts.get(cv) ?? 0) + 1);
+    }
+
+    const isStatusCol = colProp === '상태' || colProp === 'note.상태';
+
+    if (boardLayout === 'list') {
+      const activeCols =
+        boardFilterCol === 'ALL' ? columns : columns.filter((c) => c === boardFilterCol);
+
+      return (
+        <div className="space-y-2.5">
+          {/* Status filter chips + compact layout switcher */}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-1 items-center gap-1 overflow-x-auto pb-0.5">
+              <button
+                type="button"
+                onClick={() => setBoardFilterCol('ALL')}
+                className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                  boardFilterCol === 'ALL'
+                    ? 'bg-[var(--accent)] text-white'
+                    : 'bg-[var(--surface-subtle)] text-[var(--muted)]'
+                }`}
+              >
+                전체 {visibleRows.length}
+              </button>
+              {columns.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => setBoardFilterCol(c)}
+                  className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                    boardFilterCol === c
+                      ? 'bg-[var(--accent)] text-white'
+                      : 'bg-[var(--surface-subtle)] text-[var(--muted)]'
+                  }`}
+                >
+                  {c} {colCounts.get(c) ?? 0}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => setBoardLayout('kanban')}
+              className="shrink-0 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-[10px] font-medium text-[var(--muted)]"
+            >
+              칸반
+            </button>
+          </div>
+
+          {swimlanes.map((lane) => {
+            const laneFiltered = lane.rows.filter((r) =>
+              activeCols.includes(String(getRowPropertyValue(r, colProp) ?? '')),
+            );
+            if (laneFiltered.length === 0) return null;
+
+            return (
+              <div
+                key={lane.key}
+                className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg)]"
+              >
+                {lane.label && (
+                  <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--surface-subtle)]/70 px-3 py-1.5 text-xs font-semibold text-[var(--ink)]">
+                    <span className="truncate">{lane.label}</span>
+                    <span className="font-mono text-[11px] font-normal text-[var(--muted)]">
+                      {laneFiltered.length}
+                    </span>
+                  </div>
+                )}
+
+                <div className="divide-y divide-[var(--border)]/60">
+                  {laneFiltered.map((row) => {
+                    const colVal = String(getRowPropertyValue(row, colProp) ?? '');
+                    const isDone = colVal === 'Done';
+                    const isProg = colVal === 'In Progress';
+                    const nextCol = nextColumnOf(colVal);
+                    return (
+                      <div
+                        key={row.note.path}
+                        className="flex items-start gap-2.5 px-3 py-2.5 active:bg-[var(--surface-subtle)]/60"
+                      >
+                        {isStatusCol && (
+                          <button
+                            type="button"
+                            onClick={() => void handleMoveCard(row.note.path, nextCol)}
+                            aria-label={`${row.basename} 상태 변경 (${colVal} → ${nextCol})`}
+                            className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 text-xs font-bold transition-transform active:scale-90 ${
+                              isDone
+                                ? 'border-emerald-500 bg-emerald-500 text-white'
+                                : isProg
+                                  ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
+                                  : 'border-[var(--border-strong)] bg-[var(--surface)] text-transparent'
+                            }`}
+                          >
+                            {isDone ? '✓' : isProg ? '▶' : '·'}
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={(e) => handleOpenNote(row.note.path, e.metaKey || e.ctrlKey)}
+                          className="min-w-0 flex-1 text-left"
+                        >
+                          <div
+                            className={`text-sm font-medium leading-snug ${
+                              isDone ? 'text-[var(--muted)] line-through' : 'text-[var(--ink)]'
+                            }`}
+                          >
+                            {row.basename}
+                          </div>
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--muted)]">
+                            <span
+                              className={`rounded px-1.5 py-0.5 font-medium ${
+                                isDone
+                                  ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                  : isProg
+                                    ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                                    : 'bg-[var(--surface-subtle)] text-[var(--muted)]'
+                              }`}
+                            >
+                              {colVal}
+                            </span>
+                            {cardFields.map((f) => {
+                              const v = getRowPropertyValue(row, f);
+                              if (v === null || v === undefined || v === '') return null;
+                              return (
+                                <span key={f} className="truncate">
+                                  {renderCellValue(row, f)}
+                                </span>
+                              );
+                            })}
+                          </div>
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      );
+    }
+
     return (
       <div className="space-y-3 overflow-x-auto pb-1">
+        <div className="flex justify-end">
+          <button
+            type="button"
+            onClick={() => setBoardLayout('list')}
+            className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-[10px] font-medium text-[var(--muted)]"
+          >
+            모바일 리스트
+          </button>
+        </div>
         {swimlanes.map((lane) => (
           <div
             key={lane.key}
@@ -516,16 +674,15 @@ export const BaseView: React.FC<BaseViewProps> = ({
     return (
       <div className="space-y-2">
         {/* Timeline scale header */}
-        <div className="grid grid-cols-[minmax(140px,1.2fr)_1.8fr] items-center gap-3 px-2 text-[10px] font-mono text-[var(--muted)]">
-          <span>목표 ({ganttRows.length})</span>
-          <div className="flex items-center justify-between">
-            <span>{startLabel}</span>
-            <span className="font-semibold text-[var(--accent)]">오늘 {anchorDate.slice(5)}</span>
-            <span>{endLabel}</span>
-          </div>
+        <div className="flex items-center justify-between px-1 text-[10px] font-mono text-[var(--muted)]">
+          <span>{startLabel}</span>
+          <span className="font-semibold text-[var(--accent)]">
+            오늘 {anchorDate.slice(5)} · 목표 {ganttRows.length}개
+          </span>
+          <span>{endLabel}</span>
         </div>
 
-        <div className="space-y-1.5">
+        <div className="space-y-2">
           {ganttRows.map((row) => {
             const startISO = normalizeDateValue(row.note.frontmatter['시작일']);
             const endISO = normalizeDateValue(row.note.frontmatter['마감일']);
@@ -540,34 +697,38 @@ export const BaseView: React.FC<BaseViewProps> = ({
             return (
               <div
                 key={row.note.path}
-                className="grid grid-cols-[minmax(140px,1.2fr)_1.8fr] items-center gap-3 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2.5 py-2 hover:border-[var(--accent)]/50"
+                className="space-y-1.5 rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5 active:border-[var(--accent)]/60"
               >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={(e) => handleOpenNote(row.note.path, e.metaKey || e.ctrlKey)}
-                      className="truncate text-left text-xs font-semibold text-[var(--ink)] hover:text-[var(--accent)]"
-                    >
-                      {row.basename}
-                    </button>
-                    {tStat && (
-                      <span className="shrink-0 rounded-full bg-[var(--accent-soft)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--accent)]">
-                        {tStat.done}/{tStat.total}
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={(e) => handleOpenNote(row.note.path, e.metaKey || e.ctrlKey)}
+                    className="min-w-0 flex-1 truncate text-left text-sm font-semibold text-[var(--ink)] hover:text-[var(--accent)]"
+                  >
+                    {row.basename}
+                  </button>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {row.progressPct !== null && (
+                      <span className="font-mono text-[11px] font-semibold text-[var(--accent)]">
+                        {row.progressPct.toFixed(0)}%
                       </span>
                     )}
-                  </div>
-                  <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-[var(--muted)]">
-                    {ns && ns !== '(북극성 없음)' && <span className="truncate">{ns}</span>}
-                    {row.progressPct !== null && (
-                      <span className="shrink-0 font-mono text-[var(--accent)]">
-                        {row.progressPct.toFixed(0)}%
+                    {tStat && (
+                      <span className="rounded-full bg-[var(--accent-soft)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--accent)]">
+                        할 일 {tStat.done}/{tStat.total}
                       </span>
                     )}
                   </div>
                 </div>
 
-                <div className="relative h-6 rounded-md bg-[var(--surface-subtle)]/80">
+                {(ns && ns !== '(북극성 없음)') || endISO ? (
+                  <div className="flex items-center justify-between text-[10px] text-[var(--muted)]">
+                    <span className="truncate">{ns !== '(북극성 없음)' ? ns : ''}</span>
+                    {endISO && <span className="shrink-0 font-mono">마감 {endISO.slice(5)}</span>}
+                  </div>
+                ) : null}
+
+                <div className="relative h-5 rounded-md bg-[var(--surface-subtle)]/80">
                   {/* Today marker */}
                   <div
                     className="pointer-events-none absolute bottom-0 top-0 z-10 w-[1.5px] bg-[var(--accent)]/80"
@@ -575,13 +736,13 @@ export const BaseView: React.FC<BaseViewProps> = ({
                   />
                   {/* Goal span bar */}
                   <div
-                    className="absolute top-1 bottom-1 overflow-hidden rounded bg-[var(--accent)]/25 border border-[var(--accent)]/50"
+                    className="absolute top-1 bottom-1 overflow-hidden rounded border border-[var(--accent)]/50 bg-[var(--accent)]/25"
                     style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
                     title={`${startISO || '?'} ~ ${endISO || '?'}`}
                   >
                     {row.progressPct !== null && (
                       <div
-                        className="h-full bg-[var(--accent)]/75"
+                        className="h-full bg-[var(--accent)]/80"
                         style={{ width: `${row.progressPct}%` }}
                       />
                     )}
