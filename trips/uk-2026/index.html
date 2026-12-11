@@ -205,18 +205,31 @@ a.mv-row:hover { outline: 2px solid var(--line); }
 .legs .leg-links { display: inline-flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12.5px; }
 .map-note { font-size: 12px; color: var(--muted); margin: 0; }
 .map-wrap { display: grid; gap: 8px; }
+.travel-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.travel-tools a, .document-list a {
+  display: inline-flex; align-items: center; min-height: 44px; padding: 8px 13px;
+  border: 1px solid var(--rule); border-radius: 8px;
+  background: var(--surface); color: var(--ink); text-decoration: none; font-weight: 600;
+}
+.travel-tools a:hover, .document-list a:hover { border-color: var(--ink); }
+.travel-tools a[hidden] { display: none; }
+.map-unavailable, .sheet .map-unavailable { height: auto; }
 </style>
 </head>
 <body>
 <div class="wrap">
   <header>
-    <a class="back" href="../../">← mkk4726 pages</a>
+    <a class="back" href="https://mkk4726.github.io/">← mkk4726 pages</a>
     <div class="eyebrow">London — Dec 2026</div>
     <h1>영국여행 일정표</h1>
     <div class="facts">
       <span><b>12/12(토) – 12/22(화)</b></span>
       <span>런던 베이스</span>
       <span>뮤지컬 <b>1편</b> · 저녁 라이브 · 크리스마스 마켓</span>
+    </div>
+    <div class="travel-tools">
+      <a id="download-schedule" href="./index.html" download="uk-2026-itinerary.html">일정표 HTML 다운로드 ↓</a>
+      <a href="#travel-documents">입국 서류 안내</a>
     </div>
     <div class="legend" aria-label="색 설명">
       <span><i style="background:var(--fly)"></i>이동</span>
@@ -231,12 +244,18 @@ a.mv-row:hover { outline: 2px solid var(--line); }
     <div class="hint">날짜 칸을 누르면 그날 시간표가 열려요.</div>
   </header>
 
+  <section class="panel" id="travel-documents" aria-labelledby="documents-title">
+    <h2 id="documents-title">입국 서류</h2>
+    <p class="note">영국 전자여행허가(ETA)는 신청에 사용한 여권에 연결돼요. 출국할 때 그 여권을 지참하세요. 항공권·숙소 확인서와 ETA 승인 메일은 휴대폰에 따로 저장해 두면 오프라인에서 볼 수 있어요.</p>
+    <div class="travel-tools"><a href="https://www.gov.uk/eta/apply">GOV.UK ETA 안내 ↗</a><a href="https://www.gov.uk/check-eta">ETA 유효기간 확인 ↗</a></div>
+  </section>
+
   <section class="week" aria-labelledby="w1">
     <div class="week-head"><h2 id="w1">1주차</h2><span class="eyebrow">12/12 – 12/16</span></div>
     <div class="days" id="days-1"></div>
   </section>
   <section class="week" aria-labelledby="w2">
-    <div class="week-head"><h2 id="w2">2주차</h2><span class="eyebrow">12/17 – 12/21</span></div>
+    <div class="week-head"><h2 id="w2">2주차</h2><span class="eyebrow">12/17 – 12/22</span></div>
     <div class="days" id="days-2"></div>
   </section>
 
@@ -308,7 +327,7 @@ const DAYS = [
     stops: [["09:40", "인천 출발"], ["15:35", "히드로 도착"], ["", "지하철로 숙소"]],
     eve: { lbl: "저녁", what: "민박 석식 · 근처 산책", where: "30분 안팎 · 22시 취침" },
     timeline: [
-      ["05:20", "공항리무진", "군자역에서 인천공항 제2터미널까지. 전날 밤 버스 시각을 다시 확인. (한국 시간)"],
+      ["05:20", "공항리무진", "인천공항 제2터미널행. 전날 밤 버스 시각을 다시 확인. (한국 시간)"],
       ["06:40", "인천공항 제2터미널", "아시아나는 T2. 출발 3시간 전 도착.", true],
       ["09:40", "인천 출발", "약 14시간. 런던 시간에 맞춰 기내에서 너무 많이 자지 않기."],
       ["15:35", "히드로 도착", "한국 여권은 자동출입국 게이트. 도착 터미널은 공항 전광판으로 확인.", true],
@@ -467,7 +486,7 @@ const DAYS = [
   { id: "d1221", date: "12/21", dow: "월", kind: "fly", tag: "출국", title: "히드로 터미널 4",
     sub: "17:40 출발. 터미널 4라 숙소는 13:15 전후에 나감.",
     stops: [["", "오전 산책"], ["13:15", "숙소 출발"], ["17:40", "히드로 출발"]],
-    eve: { lbl: "12/22 화", what: "15:10 인천 도착", where: "한국 시간 · 군자역 17:40~18:00" },
+    eve: { lbl: "12/22 화", what: "15:10 인천 도착", where: "한국 시간 · 제2터미널" },
     timeline: [
       ["오전", "웨스트민스터 사원 또는 산책", "사원은 유료. 버킹엄 궁전 근위병 교대(보통 11:00)도 가까움. 피곤하면 숙소 근처만."],
       ["11:00", "체크아웃", "짐은 민박에 맡기고 출발 직전에 챙김."],
@@ -476,7 +495,7 @@ const DAYS = [
       ["17:40", "히드로 출발", ""],
       ["+1일 15:10", "인천공항 제2터미널 도착", "여기부터 한국 시간.", true],
       ["16:00", "입국 · 짐", "자동출입국 게이트."],
-      ["이후", "공항리무진 또는 공항철도", "군자역 17:40~18:00 전후. 길이 막히면 공항철도."]
+      ["이후", "공항리무진 또는 공항철도", "길이 막히면 공항철도."]
     ],
     tips: ["보조배터리는 기내 가방에.", "12/20에 월요일 운행을 한 번 더 확인."],
     links: [] }
@@ -611,7 +630,11 @@ const darkMQ = window.matchMedia("(prefers-color-scheme: dark)");
 function tileUrl() { return "https://tile.openstreetmap.org/{z}/{x}/{y}.png"; }
 const ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 function makeMap(el) {
-  if (!window.L) { el.innerHTML = '<p class="map-note" style="padding:12px">지도를 불러오지 못했어요. 아래 구글맵 링크를 써 주세요.</p>'; return null; }
+  if (!window.L) {
+    el.classList.add("map-unavailable");
+    el.innerHTML = '<p class="map-note" style="padding:12px">동선 지도와 구글맵을 보려면 인터넷 연결이 필요해요.</p>';
+    return null;
+  }
   const m = L.map(el, { scrollWheelZoom: false, attributionControl: true });
   L.tileLayer(tileUrl(), { attribution: ATTR, maxZoom: 19 }).addTo(m);
   m._routeLayer = L.layerGroup().addTo(m);
@@ -708,7 +731,7 @@ function render(i) {
     const info = legInfo(a, b);
     return `<li><span class="leg-name">${esc(PLACES[a].name)} → ${esc(PLACES[b].name)}</span>${info ? `<span class="leg-info">${esc(info)}</span>` : ""}<span class="leg-links">${links}</span></li>`;
   }).join("")}</ol>`;
-  if (!sheetMap) sheetMap = makeMap(document.getElementById("sheetmap"));
+  if (sheetMap === null) sheetMap = makeMap(document.getElementById("sheetmap")) || false;
   drawRoute(sheetMap, keys, cssVar(KIND_COLOR[d.kind]), FIT_REGION[d.id]);
   document.getElementById("prev").disabled = i === 0;
   document.getElementById("next").disabled = i === DAYS.length - 1;
@@ -734,11 +757,15 @@ document.addEventListener("keydown", e => {
   if (e.key === "ArrowLeft") document.getElementById("prev").click();
   if (e.key === "ArrowRight") document.getElementById("next").click();
 });
+const downloadSchedule = document.getElementById("download-schedule");
+if (downloadSchedule) downloadSchedule.hidden = location.protocol === "file:";
+
 // 전체 동선 지도
 const bigMap = makeMap(document.getElementById("bigmap"));
 const chipsEl = document.getElementById("chips");
 const bigRoute = document.getElementById("big-route");
 function showAll() {
+  bigRoute.hidden = true;
   if (!bigMap) return;
   bigMap._routeLayer.clearLayers();
   const lls = [];
@@ -759,7 +786,6 @@ function showAll() {
       .bindPopup(`<b>${esc(st.name)}</b><br>${placeLinks(TRIP.stay.key)}`);
   }
   setTimeout(() => { bigMap.invalidateSize(); bigMap.fitBounds(lls, { padding: [24, 24] }); }, 60);
-  bigRoute.hidden = true;
 }
 function selectChip(id) {
   chipsEl.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.id === id)));
