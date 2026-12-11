@@ -430,8 +430,6 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             setNoteRevision((r) => r + 1);
           } else if (outcome.conflicts > 0) {
             pushToast('원격 파일과 충돌이 있습니다. 설정에서 충돌을 해결해 주세요.', 'warning');
-          } else if (outcome.synced > 0) {
-            setNoteRevision((r) => r + 1);
           }
         } finally {
           setIsSyncing(false);
@@ -459,7 +457,9 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         navigator.onLine &&
         (serverConfiguredRef.current || configRef.current.pat.trim())
       ) {
-        scheduleFlush(300);
+        void db.pendingOps.count().then((cnt) => {
+          if (cnt > 0) scheduleFlush(300);
+        });
       }
     };
 

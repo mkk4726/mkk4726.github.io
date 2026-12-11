@@ -146,6 +146,26 @@ export default defineConfig({
       },
     }),
   ],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          codemirror: [
+            '@codemirror/state',
+            '@codemirror/view',
+            '@codemirror/commands',
+            '@codemirror/language',
+            '@codemirror/lang-markdown',
+            '@codemirror/autocomplete',
+            '@codemirror/search',
+          ],
+          markdown: ['unified', 'remark-parse', 'remark-gfm', 'yaml'],
+          storage: ['dexie'],
+          icons: ['lucide-react'],
+        },
+      },
+    },
+  },
   server: {
     host: '127.0.0.1',
     port: 5173,

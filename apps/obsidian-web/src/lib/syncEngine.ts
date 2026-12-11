@@ -141,7 +141,7 @@ export async function loadNote(
     let sha: string;
 
     if (treeEntry && !options?.forceRemote) {
-      content = await fetchBlobText(config, treeEntry.sha, useServerProxy);
+      content = await fetchBlobText(config, treeEntry.sha, useServerProxy, treeEntry.repoPath);
       sha = treeEntry.sha;
     } else {
       const remote = await fetchFileContents(config, toRepoPath(config, path), useServerProxy);
@@ -182,7 +182,13 @@ export async function loadBinaryAsset(
     return cached ?? null;
   }
 
-  const { blob, mimeType } = await fetchBlobBinary(config, entry.sha, entry.ext, useServerProxy);
+  const { blob, mimeType } = await fetchBlobBinary(
+    config,
+    entry.sha,
+    entry.ext,
+    useServerProxy,
+    entry.repoPath,
+  );
   const asset: CachedAsset = {
     path: entry.path,
     blob,

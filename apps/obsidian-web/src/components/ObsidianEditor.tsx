@@ -272,15 +272,27 @@ export const ObsidianEditor = React.forwardRef<ObsidianEditorHandle, ObsidianEdi
       });
     }, [livePreview, handleMountBase, handleUnmountBase]);
 
-    // Sync external value changes (note switch / auto-merge / template insert)
+    // Sync external value changes (note switch / auto-merge / template insert) without snapping scroll
     useEffect(() => {
       const view = viewRef.current;
       if (!view) return;
       const current = view.state.doc.toString();
       if (current !== value) {
+        const scroller = containerRef.current?.closest(
+          '[id^="pane-scroll-"]',
+        ) as HTMLElement | null;
+        const prevScrollTop = scroller?.scrollTop ?? null;
+        const prevAnchor = Math.min(view.state.selection.main.anchor, value.length);
         view.dispatch({
           changes: { from: 0, to: current.length, insert: value },
+          selection: { anchor: prevAnchor },
+          scrollIntoView: false,
         });
+        if (scroller && prevScrollTop !== null && prevScrollTop > 0) {
+          requestAnimationFrame(() => {
+            scroller.scrollTop = prevScrollTop;
+          });
+        }
       }
     }, [value]);
 
