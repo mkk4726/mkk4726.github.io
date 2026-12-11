@@ -5,7 +5,6 @@ import remarkGfm from 'remark-gfm';
 import type { Content, ListItem, Parent, Root } from 'mdast';
 import {
   AlertTriangle,
-  Database,
   ExternalLink,
   FileText,
   Info,
@@ -16,6 +15,7 @@ import type { TreeEntry } from '../types';
 import { parseFrontmatter } from '../lib/frontmatter';
 import { parseWikilinkInner, resolveVaultTarget, sanitizeExternalUrl } from '../lib/wikilink';
 import { useVault } from '../hooks/useVault';
+import { BaseView } from './BaseView';
 
 interface MarkdownViewProps {
   path: string;
@@ -111,7 +111,7 @@ export const MarkdownView: React.FC<MarkdownViewProps> = ({
   const handleWikilinkClick = (targetPath: string, newTab = false) => {
     const resolved = resolveVaultTarget(targetPath, treeEntries, path);
     if (!resolved) return;
-    if (resolved.ext === 'md') {
+    if (resolved.ext === 'md' || resolved.ext === 'base') {
       openTab(resolved.path, { newTab });
     } else if (['pdf', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'svg'].includes(resolved.ext)) {
       openVoucher(resolved);
@@ -134,18 +134,15 @@ export const MarkdownView: React.FC<MarkdownViewProps> = ({
       const key = `${keyPrefix}-wl-${match.index}`;
 
       if (isEmbed) {
-        if (info.targetPath.endsWith('.base')) {
+        if (info.targetPath.toLowerCase().endsWith('.base')) {
           out.push(
-            <div
+            <BaseView
               key={key}
-              className="my-2 flex items-center gap-2 rounded-lg border border-dashed border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-2 text-xs text-[var(--muted)]"
-            >
-              <Database className="h-3.5 w-3.5 shrink-0" />
-              <span>
-                Obsidian Base 뷰: <strong className="font-medium text-[var(--ink)]">{info.alias}</strong>
-                {info.subpath ? ` #${info.subpath}` : ''}
-              </span>
-            </div>,
+              basePath={info.targetPath}
+              initialViewName={info.subpath}
+              contextNote={{ path, frontmatter: parsed.frontmatter }}
+              embedded
+            />,
           );
         } else if (
           resolved &&

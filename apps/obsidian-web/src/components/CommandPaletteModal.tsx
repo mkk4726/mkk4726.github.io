@@ -175,7 +175,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   const switcherItems = useMemo(() => {
     if (mode !== 'switcher') return [];
     const mdEntries = treeEntries.filter(
-      (e) => e.ext === 'md' && !e.path.startsWith('.obsidian/'),
+      (e) => (e.ext === 'md' || e.ext === 'base') && !e.path.startsWith('.obsidian/'),
     );
     const q = query.trim().toLowerCase();
     if (!q) {

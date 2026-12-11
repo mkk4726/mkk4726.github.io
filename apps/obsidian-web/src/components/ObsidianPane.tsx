@@ -13,7 +13,7 @@ import {
   Star,
   X,
 } from 'lucide-react';
-import type { CachedNote, TaskNoteItem, WorkspaceTab } from '../types';
+import type { CachedNote, WorkspaceTab } from '../types';
 import { useVault } from '../hooks/useVault';
 import {
   parseFrontmatter,
@@ -25,8 +25,8 @@ import { resolveVaultTarget } from '../lib/wikilink';
 import { PropertiesEditor } from './PropertiesEditor';
 import { ObsidianEditor, type ObsidianEditorHandle } from './ObsidianEditor';
 import { MarkdownView } from './MarkdownView';
-import { TaskBoard } from './TaskBoard';
 import { QuickLogBar } from './QuickLogBar';
+import { BaseView } from './BaseView';
 
 interface ObsidianPaneProps {
   tab: WorkspaceTab;
@@ -56,8 +56,6 @@ export const ObsidianPane: React.FC<ObsidianPaneProps> = ({
     createDailyNote,
     quickLogToday,
     toggleCheckbox,
-    getTasksForDate,
-    updateTaskStatus,
     togglePin,
     openTab,
     openVoucher,
@@ -77,8 +75,6 @@ export const ObsidianPane: React.FC<ObsidianPaneProps> = ({
   const [draft, setDraft] = useState('');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [tasks, setTasks] = useState<TaskNoteItem[]>([]);
-  const [loadingTasks, setLoadingTasks] = useState(false);
 
   const editorRef = useRef<ObsidianEditorHandle | null>(null);
   const draftRef = useRef(draft);
@@ -88,10 +84,14 @@ export const ObsidianPane: React.FC<ObsidianPaneProps> = ({
 
   draftRef.current = draft;
 
+  const isBaseFile = tab.path.toLowerCase().endsWith('.base');
   const dirty = note !== null && draft !== loadedContentRef.current;
 
   const parsed = useMemo(() => parseFrontmatter(draft), [draft]);
-  const hasTaskEmbed = useMemo(() => draft.includes('날짜별 할 일.base'), [draft]);
+  const contextNote = useMemo(
+    () => ({ path: tab.path, frontmatter: parsed.frontmatter }),
+    [tab.path, parsed.frontmatter],
+  );
 
   // Detect if this path is a Daily Note (`하루기록 YYYY-MM-DD.md`)
   const dailyDateISO = useMemo(() => {
@@ -144,26 +144,6 @@ export const ObsidianPane: React.FC<ObsidianPaneProps> = ({
       active = false;
     };
   }, [tab.path, noteRevision, getNote]);
-
-  // Load tasks when viewing a daily note that embeds 날짜별 할 일.base
-  useEffect(() => {
-    if (!dailyDateISO || !hasTaskEmbed) {
-      setTasks([]);
-      return;
-    }
-    let active = true;
-    setLoadingTasks(true);
-    getTasksForDate(dailyDateISO)
-      .then((list) => {
-        if (active) setTasks(list);
-      })
-      .finally(() => {
-        if (active) setLoadingTasks(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [dailyDateISO, hasTaskEmbed, noteRevision, getTasksForDate]);
 
   // Publish live snapshot & stats for Right Sidebar & Status Bar when this is the primary pane
   useEffect(() => {
@@ -297,10 +277,8 @@ export const ObsidianPane: React.FC<ObsidianPaneProps> = ({
         pushToast(`링크 대상을 찾지 못했습니다: ${targetPath}`, 'warning');
         return;
       }
-      if (resolved.ext === 'md') {
+      if (resolved.ext === 'md' || resolved.ext === 'base') {
         openTab(resolved.path, { newTab });
-      } else if (resolved.ext === 'base') {
-        pushToast(`.base 뷰 (${resolved.basename})는 현재 노트 안에서 인라인 보드로 표시됩니다.`, 'info');
       } else {
         openVoucher(resolved);
       }
@@ -344,7 +322,7 @@ export const ObsidianPane: React.FC<ObsidianPaneProps> = ({
   const pendingOp = pendingOps.find((op) => op.path === tab.path);
   const pathParts = tab.path.split('/');
   const fileName = pathParts[pathParts.length - 1] ?? tab.path;
-  const title = fileName.replace(/\.md$/i, '');
+  const title = fileName.replace(/\.(md|base)$/i, '');
   const folderTrail = pathParts.slice(0, -1).join(' / ');
 
   const canGoBack = tab.historyIndex > 0;
@@ -563,32 +541,20 @@ export const ObsidianPane: React.FC<ObsidianPaneProps> = ({
                 )}
               </div>
             </div>
+          ) : isBaseFile && tab.viewMode !== 'source' ? (
+            <div className="pb-16">
+              <BaseView basePath={tab.path} />
+            </div>
           ) : (
             <>
               {/* Properties GUI Panel (Live Preview & Reading View) */}
-              {tab.viewMode !== 'source' && (
+              {!isBaseFile && tab.viewMode !== 'source' && (
                 <PropertiesEditor
                   notePath={tab.path}
                   frontmatter={parsed.frontmatter}
                   onSetProperty={handleSetProperty}
                   onRemoveProperty={handleRemoveProperty}
                 />
-              )}
-
-              {/* Inline Interactive Task Board when note embeds 날짜별 할 일.base */}
-              {dailyDateISO && hasTaskEmbed && tab.viewMode !== 'source' && (
-                <div className="mb-4">
-                  <TaskBoard
-                    tasks={tasks}
-                    loading={loadingTasks}
-                    onUpdateStatus={async (taskPath, nextStatus) => {
-                      await updateTaskStatus(taskPath, nextStatus);
-                      const fresh = await getTasksForDate(dailyDateISO);
-                      setTasks(fresh);
-                    }}
-                    onOpenTask={(taskPath) => openTab(taskPath)}
-                  />
-                </div>
               )}
 
               {/* Main Editor or Reading View */}
@@ -610,9 +576,10 @@ export const ObsidianPane: React.FC<ObsidianPaneProps> = ({
               ) : (
                 <ObsidianEditor
                   ref={editorRef}
-                  value={tab.viewMode === 'live' ? parsed.body : draft}
-                  livePreview={tab.viewMode === 'live'}
-                  onChange={tab.viewMode === 'live' ? handleBodyChange : handleFullSourceChange}
+                  value={tab.viewMode === 'live' && !isBaseFile ? parsed.body : draft}
+                  livePreview={tab.viewMode === 'live' && !isBaseFile}
+                  contextNote={contextNote}
+                  onChange={tab.viewMode === 'live' && !isBaseFile ? handleBodyChange : handleFullSourceChange}
                   onSave={handleSaveNow}
                   onWikilinkClick={handleWikilinkClick}
                   onCursorChange={isPrimary ? (pos) => setActiveStats(pos) : undefined}

@@ -20,6 +20,11 @@ import {
   extractOutgoingLinks,
   parseBookmarksJson,
 } from '../obsidianMeta';
+import {
+  extractBaseCandidateFolders,
+  parseBaseYaml,
+  runBaseQuery,
+} from '../baseEngine';
 import { merge3Way } from '../merge3';
 import { parseWikilinkInner, resolveVaultTarget, sanitizeExternalUrl } from '../wikilink';
 import type { CachedNote, TreeEntry } from '../../types';
@@ -225,5 +230,108 @@ describe('obsidianMeta (outline, backlinks, tags, bookmarks, stats)', () => {
     const stats = countWordsAndChars('---\na: 1\n---\n안녕 세상 hello');
     expect(stats.words).toBe(3);
     expect(stats.chars).toBe('안녕 세상 hello'.length);
+  });
+});
+
+describe('baseEngine (Obsidian Bases YAML parser, filters & formulas)', () => {
+  it('evaluates 날짜별 할 일.base filters and formulas with context this.날짜', () => {
+    const baseYaml = `
+filters:
+  and:
+    - or:
+        - file.inFolder("일상과 목표/할 일")
+    - file.ext == "md"
+    - file.name != "가이드"
+formulas:
+  시간표시: if(note.우선순위, "P" + note.우선순위, "") + if(note.할당시간, "  ⏱ " + note.할당시간 + "분", "")
+  목표이름: list(note.목표).map(value.asFile().basename).join(" · ")
+views:
+  - type: board-view
+    name: 북극성별 보드
+    filters:
+      and:
+        - if(날짜.isType("date"), 날짜, date(날짜.toString())).format("YYYY-MM-DD") == if(this.날짜.isType("date"), this.날짜, date(this.날짜.toString())).format("YYYY-MM-DD")
+    sort:
+      - property: 우선순위
+        direction: ASC
+`;
+    const parsed = parseBaseYaml(baseYaml);
+    expect(extractBaseCandidateFolders(parsed, parsed.views[0])).toEqual(['일상과 목표/할 일']);
+
+    const notes: CachedNote[] = [
+      {
+        path: '일상과 목표/할 일/2026-12/아시아나 체크인.md',
+        content: '',
+        remoteSha: '1',
+        syncedAt: 1,
+        frontmatter: {
+          날짜: '2026-12-11',
+          상태: 'In Progress',
+          우선순위: '1',
+          할당시간: 20,
+          목표: ['[[일상과 목표/목표/영국여행 준비|영국여행 준비]]'],
+        },
+      },
+      {
+        path: '일상과 목표/할 일/2026-12/어제 할 일.md',
+        content: '',
+        remoteSha: '2',
+        syncedAt: 1,
+        frontmatter: {
+          날짜: '2026-12-10',
+          상태: 'Done',
+          우선순위: '2',
+        },
+      },
+    ];
+
+    const rows = runBaseQuery(parsed, parsed.views[0], notes, {
+      path: '일상과 목표/작은 걸음들/기록/하루기록 2026-12-11.md',
+      frontmatter: { 날짜: '2026-12-11' },
+    });
+    expect(rows).toHaveLength(1);
+    expect(rows[0].basename).toBe('아시아나 체크인');
+    expect(rows[0].formulas['시간표시']).toBe('P1  ⏱ 20분');
+    expect(rows[0].formulas['목표이름']).toBe('영국여행 준비');
+  });
+
+  it('computes 목표.base 달성률 and 남은분량 formulas safely', () => {
+    const baseYaml = `
+filters:
+  and:
+    - file.inFolder("일상과 목표/목표")
+    - 유형 == "목표"
+formulas:
+  달성률: if((note.측정방식 == "수량" || note.측정방식 == "단계") && note.목표치.isType("number") && note.목표치 > 0 && note.달성치.isType("number") && note.달성치 >= 0, min(100, max(0, note.달성치 / note.목표치 * 100)), null)
+  남은양: if(note.목표치.isType("number") && note.달성치.isType("number"), max(0, note.목표치 - note.달성치), null)
+  남은분량: if(formula.남은양.isEmpty(), "", formula.남은양 + " " + note.단위)
+views:
+  - type: table
+    name: 진행 현황
+    filters:
+      and:
+        - 상태 != "Done" && 상태 != "Fail"
+`;
+    const parsed = parseBaseYaml(baseYaml);
+    const notes: CachedNote[] = [
+      {
+        path: '일상과 목표/목표/마음의 어휘력.md',
+        content: '',
+        remoteSha: 'a',
+        syncedAt: 1,
+        frontmatter: {
+          유형: '목표',
+          상태: 'In Progress',
+          측정방식: '수량',
+          목표치: 268,
+          달성치: 134,
+          단위: '쪽',
+        },
+      },
+    ];
+    const rows = runBaseQuery(parsed, parsed.views[0], notes);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].progressPct).toBe(50);
+    expect(rows[0].formulas['남은분량']).toBe('134 쪽');
   });
 });

@@ -191,9 +191,9 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                         pushToast(`대상을 찾지 못했습니다: ${link.targetPath}`, 'warning');
                         return;
                       }
-                      if (resolved.ext === 'md') {
+                      if (resolved.ext === 'md' || resolved.ext === 'base') {
                         openTab(resolved.path);
-                      } else if (resolved.ext !== 'base') {
+                      } else {
                         openVoucher(resolved);
                       }
                       onSelectItem?.();

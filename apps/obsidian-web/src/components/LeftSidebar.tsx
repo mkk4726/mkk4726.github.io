@@ -137,11 +137,9 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   }, [treeEntries, searchQuery]);
 
   const handleOpenEntry = (entry: TreeEntry, newTab = false) => {
-    if (entry.ext === 'md') {
+    if (entry.ext === 'md' || entry.ext === 'base') {
       openTab(entry.path, { newTab });
       onSelectItem?.();
-    } else if (entry.ext === 'base') {
-      pushToast(`.base 파일 (${entry.basename})은 해당 데일리/목표 노트에서 인라인으로 확인하세요.`, 'info');
     } else {
       openVoucher(entry);
       onSelectItem?.();
@@ -473,13 +471,9 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                     <button
                       key={bm.path}
                       type="button"
-                      onClick={() => {
-                        if (isBase) {
-                          pushToast(`${bm.title} (.base)은 데일리/목표 노트에서 인라인으로 열립니다.`, 'info');
-                        } else {
-                          openTab(bm.path);
-                          onSelectItem?.();
-                        }
+                      onClick={(e) => {
+                        openTab(bm.path, { newTab: e.metaKey || e.ctrlKey });
+                        onSelectItem?.();
                       }}
                       className="flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-xs text-[var(--ink)] hover:bg-[var(--surface-subtle)]"
                       title={bm.path}
