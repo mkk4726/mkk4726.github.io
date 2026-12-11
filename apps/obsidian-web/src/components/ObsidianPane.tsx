@@ -362,8 +362,11 @@ export const ObsidianPane: React.FC<ObsidianPaneProps> = ({
   const folderTrail = pathParts.slice(0, -1).join(' / ');
 
   return (
-    <div id={`pane-scroll-${tab.id}`} className="flex-1 overflow-y-auto overscroll-y-contain px-4 py-3.5">
-      <div className="mx-auto w-full">
+    <div
+      id={`pane-scroll-${tab.id}`}
+      className="flex-1 overflow-x-hidden overflow-y-auto overscroll-y-contain px-4 py-3.5"
+    >
+      <div className="mx-auto w-full min-w-0 max-w-full">
         {/* Compact folder breadcrumb + note quick actions */}
         <div className="mb-1 flex items-center justify-between gap-2">
           <div className="min-w-0 truncate text-[11px] text-[var(--muted)]">
