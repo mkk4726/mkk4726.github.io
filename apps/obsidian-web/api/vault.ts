@@ -16,7 +16,11 @@ interface VaultTreeCache {
 }
 
 let vaultTreeCache: VaultTreeCache | null = null;
+let lastKnownVaultTreeSha: string | null = null;
+let inFlightTreeRefresh: Promise<VaultTreeCache | null> | null = null;
+let lastMissRefreshAt = 0;
 const TREE_CACHE_TTL_MS = 60_000;
+const MISS_REFRESH_COOLDOWN_MS = 15_000;
 
 async function resolveVaultSubtreeSha(token: string): Promise<string | null> {
   const branchRes = await githubRequest(`${REPO_API_BASE}/branches/${BRANCH}`, token);
@@ -34,23 +38,20 @@ async function resolveVaultSubtreeSha(token: string): Promise<string | null> {
   const vaultNode = rootTree.tree?.find(
     (entry) => entry.type === 'tree' && entry.path === VAULT_ROOT,
   );
+  if (vaultNode?.sha) {
+    lastKnownVaultTreeSha = vaultNode.sha;
+  }
   return vaultNode?.sha ?? null;
 }
 
-async function getVaultSubtreeEntries(
-  token: string,
-  forceRefresh = false,
-): Promise<VaultTreeCache | null> {
+async function fetchAndCacheVaultSubtree(token: string): Promise<VaultTreeCache | null> {
   const now = Date.now();
   const liveVaultSha = await resolveVaultSubtreeSha(token);
   if (!liveVaultSha) return null;
 
-  if (
-    !forceRefresh &&
-    vaultTreeCache &&
-    vaultTreeCache.vaultTreeSha === liveVaultSha &&
-    now - vaultTreeCache.fetchedAt < TREE_CACHE_TTL_MS
-  ) {
+  // If SHA didn't change, just extend cache timestamp without fetching recursive tree again
+  if (vaultTreeCache && vaultTreeCache.vaultTreeSha === liveVaultSha) {
+    vaultTreeCache = { ...vaultTreeCache, fetchedAt: now };
     return vaultTreeCache;
   }
 
@@ -81,6 +82,29 @@ async function getVaultSubtreeEntries(
   return vaultTreeCache;
 }
 
+async function getVaultSubtreeEntries(
+  token: string,
+  allowCooldownRefresh = false,
+): Promise<VaultTreeCache | null> {
+  const now = Date.now();
+  if (
+    !allowCooldownRefresh &&
+    vaultTreeCache &&
+    now - vaultTreeCache.fetchedAt < TREE_CACHE_TTL_MS
+  ) {
+    return vaultTreeCache;
+  }
+
+  if (inFlightTreeRefresh) {
+    return inFlightTreeRefresh;
+  }
+
+  inFlightTreeRefresh = fetchAndCacheVaultSubtree(token).finally(() => {
+    inFlightTreeRefresh = null;
+  });
+  return inFlightTreeRefresh;
+}
+
 async function isAllowedVaultBlob(
   token: string,
   repoPath: string,
@@ -88,10 +112,19 @@ async function isAllowedVaultBlob(
 ): Promise<boolean> {
   if (!isValidRepoPath(repoPath)) return false;
   const now = Date.now();
+
   if (vaultTreeCache && now - vaultTreeCache.fetchedAt < TREE_CACHE_TTL_MS) {
     if (vaultTreeCache.blobShasByPath.get(repoPath) === sha) return true;
+    // Rate-limit cache-miss refreshes so repeated misses cannot bypass the 60s cache
+    if (now - lastMissRefreshAt < MISS_REFRESH_COOLDOWN_MS) {
+      return false;
+    }
+    lastMissRefreshAt = now;
+    const refreshed = await getVaultSubtreeEntries(token, true);
+    return refreshed?.blobShasByPath.get(repoPath) === sha;
   }
-  const fresh = await getVaultSubtreeEntries(token, true);
+
+  const fresh = await getVaultSubtreeEntries(token, false);
   if (!fresh) return false;
   return fresh.blobShasByPath.get(repoPath) === sha;
 }
@@ -236,7 +269,27 @@ export async function GET(request: Request): Promise<Response> {
     if (!SHA_RE.test(requestedSha)) {
       return jsonResponse({ error: 'Invalid tree SHA' }, 400);
     }
-    const subtree = await getVaultSubtreeEntries(token, false);
+    const now = Date.now();
+    const isFreshMatch =
+      vaultTreeCache &&
+      vaultTreeCache.vaultTreeSha === requestedSha &&
+      now - vaultTreeCache.fetchedAt < TREE_CACHE_TTL_MS;
+    if (isFreshMatch && vaultTreeCache) {
+      return jsonResponse({
+        sha: vaultTreeCache.vaultTreeSha,
+        truncated: vaultTreeCache.truncated,
+        tree: vaultTreeCache.tree,
+      });
+    }
+    // Refresh immediately when matching the latest branch-resolved SHA, otherwise obey cooldown
+    const isKnownLatest = requestedSha === lastKnownVaultTreeSha;
+    if (!isKnownLatest && vaultTreeCache && now - lastMissRefreshAt < MISS_REFRESH_COOLDOWN_MS) {
+      return jsonResponse({ error: 'Tree SHA outside vault root refused' }, 403);
+    }
+    if (!isKnownLatest) {
+      lastMissRefreshAt = now;
+    }
+    const subtree = await getVaultSubtreeEntries(token, true);
     if (!subtree) {
       return jsonResponse({ error: 'Vault subtree unavailable' }, 502);
     }
@@ -338,5 +391,8 @@ export async function PUT(request: Request): Promise<Response> {
     return jsonResponse(res.data, res.status);
   }
   const d = res.data as { content: { sha: string } };
+  if (vaultTreeCache && d.content?.sha) {
+    vaultTreeCache.blobShasByPath.set(body.path, d.content.sha);
+  }
   return jsonResponse({ newSha: d.content.sha }, 200);
 }
