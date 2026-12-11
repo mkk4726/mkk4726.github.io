@@ -8,11 +8,21 @@ import {
 import {
   extractWikilinkLabels,
   parseFrontmatter,
+  removeFrontmatterProperty,
+  setFrontmatterProperty,
   updateFrontmatterScalar,
 } from '../frontmatter';
+import {
+  collectTagsFromNotes,
+  computeBacklinks,
+  countWordsAndChars,
+  extractOutline,
+  extractOutgoingLinks,
+  parseBookmarksJson,
+} from '../obsidianMeta';
 import { merge3Way } from '../merge3';
 import { parseWikilinkInner, resolveVaultTarget, sanitizeExternalUrl } from '../wikilink';
-import type { TreeEntry } from '../../types';
+import type { CachedNote, TreeEntry } from '../../types';
 
 describe('dates', () => {
   it('computes ISO week matching Obsidian Templater GGGG-[W]WW', () => {
@@ -126,5 +136,94 @@ describe('wikilink & url sanitizer', () => {
     expect(sanitizeExternalUrl('javascript:alert(1)')).toBeNull();
     expect(sanitizeExternalUrl('data:text/html,<script>alert(1)</script>')).toBeNull();
     expect(sanitizeExternalUrl('https://www.google.com/maps')).toBe('https://www.google.com/maps');
+  });
+});
+
+describe('frontmatter property editing & rawFrontmatter round-trip', () => {
+  it('preserves exact rawFrontmatter + body === source', () => {
+    const src = '---\n날짜: 2026-12-12\n상태: 하는 중\n점수: 8\n---\n\n# 본문\n내용\n';
+    const parsed = parseFrontmatter(src);
+    expect(parsed.rawFrontmatter + parsed.body).toBe(src);
+  });
+
+  it('sets and removes properties without corrupting body', () => {
+    const src = '---\n날짜: 2026-12-12\n상태: Not Started\n---\n\n## 메모\n- 첫 줄\n';
+    const updated = setFrontmatterProperty(src, 'tags', ['uk-trip', 'london']);
+    const parsed = parseFrontmatter(updated);
+    expect(parsed.frontmatter['tags']).toEqual(['uk-trip', 'london']);
+    expect(parsed.body).toContain('## 메모\n- 첫 줄\n');
+
+    const removed = removeFrontmatterProperty(updated, '상태');
+    const parsedRemoved = parseFrontmatter(removed);
+    expect(parsedRemoved.frontmatter['상태']).toBeUndefined();
+    expect(parsedRemoved.frontmatter['날짜']).toBeDefined();
+    expect(parsedRemoved.body).toContain('- 첫 줄');
+  });
+});
+
+describe('obsidianMeta (outline, backlinks, tags, bookmarks, stats)', () => {
+  it('extracts outline skipping frontmatter and code fences', () => {
+    const md = [
+      '---',
+      'title: test',
+      '---',
+      '# 최상위',
+      '```md',
+      '## 코드 안 가짜 제목',
+      '```',
+      '## 잡다한 기록들',
+      '### 세부 메모',
+    ].join('\n');
+    const outline = extractOutline(md);
+    expect(outline.map((h) => ({ level: h.level, text: h.text, fullLine: h.fullLine }))).toEqual([
+      { level: 1, text: '최상위', fullLine: 4 },
+      { level: 2, text: '잡다한 기록들', fullLine: 8 },
+      { level: 3, text: '세부 메모', fullLine: 9 },
+    ]);
+  });
+
+  it('computes outgoing links, backlinks, and tags across cached notes', () => {
+    const noteA: CachedNote = {
+      path: 'Development/여행/영국여행/영국여행.md',
+      content: '---\ntags:\n  - travel\n---\n[[2026-12-12 (토)]] 일정과 #런던 메모',
+      remoteSha: 'a',
+      syncedAt: 1,
+      frontmatter: { tags: ['travel'] },
+    };
+    const noteB: CachedNote = {
+      path: 'Development/여행/영국여행/일정/2026-12-12 (토).md',
+      content: '상위 허브: [[Development/여행/영국여행/영국여행|영국여행]] #런던',
+      remoteSha: 'b',
+      syncedAt: 1,
+      frontmatter: {},
+    };
+
+    const outgoing = extractOutgoingLinks(noteA.content, [], noteA.path);
+    expect(outgoing.map((o) => o.targetPath)).toEqual(['2026-12-12 (토)']);
+
+    const backlinksToB = computeBacklinks(noteB.path, [noteA, noteB]);
+    expect(backlinksToB).toHaveLength(1);
+    expect(backlinksToB[0].sourcePath).toBe(noteA.path);
+
+    const tags = collectTagsFromNotes([noteA, noteB]);
+    expect(tags.find((t) => t.tag === '런던')?.count).toBe(2);
+    expect(tags.find((t) => t.tag === 'travel')?.count).toBe(1);
+  });
+
+  it('parses Obsidian bookmarks.json and counts words/chars', () => {
+    const json = JSON.stringify({
+      items: [
+        { type: 'file', path: 'Development/여행/영국여행/영국여행.md' },
+        { type: 'file', path: '일상과 목표/목표.base', title: '목표 보드' },
+      ],
+    });
+    const bookmarks = parseBookmarksJson(json);
+    expect(bookmarks).toHaveLength(2);
+    expect(bookmarks[0].title).toBe('영국여행');
+    expect(bookmarks[1].title).toBe('목표 보드');
+
+    const stats = countWordsAndChars('---\na: 1\n---\n안녕 세상 hello');
+    expect(stats.words).toBe(3);
+    expect(stats.chars).toBe('안녕 세상 hello'.length);
   });
 });

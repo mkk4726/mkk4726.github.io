@@ -1,4 +1,14 @@
-export type TabId = 'today' | 'trip' | 'explore' | 'sync';
+export type ViewMode = 'live' | 'read' | 'source';
+export type LeftSidebarTab = 'files' | 'search' | 'bookmarks' | 'tags';
+export type RightSidebarTab = 'outline' | 'backlinks' | 'links';
+
+export interface WorkspaceTab {
+  id: string;
+  path: string;
+  viewMode: ViewMode;
+  history: string[];
+  historyIndex: number;
+}
 
 export type TimezoneMode = 'auto' | 'Europe/London' | 'Asia/Seoul';
 export type ThemeMode = 'system' | 'light' | 'dark';

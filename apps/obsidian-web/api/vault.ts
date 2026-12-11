@@ -50,6 +50,26 @@ function checkSameOriginWrite(request: Request): boolean {
   return Boolean(origin && origin !== 'null');
 }
 
+async function authorizeViewer(request: Request): Promise<
+  | { ok: true; viewerName: string }
+  | { ok: false; response: Response }
+> {
+  const identity = await requireIdentity(request);
+  if (identity instanceof Response) {
+    return { ok: false, response: identity };
+  }
+  if (identity.kind !== 'person') {
+    return { ok: false, response: jsonResponse({ error: 'Signed-in person required' }, 403) };
+  }
+  if (identity.appVisibility !== 'private') {
+    return {
+      ok: false,
+      response: jsonResponse({ error: 'Private app access required for vault proxy' }, 403),
+    };
+  }
+  return { ok: true, viewerName: identity.name || '' };
+}
+
 async function githubRequest(
   url: string,
   token: string,
@@ -75,11 +95,8 @@ async function githubRequest(
 }
 
 export async function GET(request: Request): Promise<Response> {
-  const identity = await requireIdentity(request);
-  if (identity instanceof Response) return identity;
-  if (identity.kind !== 'person') {
-    return jsonResponse({ error: 'Signed-in person required' }, 403);
-  }
+  const auth = await authorizeViewer(request);
+  if (!auth.ok) return auth.response;
 
   const url = new URL(request.url);
   const action = url.searchParams.get('action') ?? 'status';
@@ -92,7 +109,7 @@ export async function GET(request: Request): Promise<Response> {
       repo: REPO,
       branch: BRANCH,
       vaultRoot: VAULT_ROOT,
-      viewerName: identity.name || '',
+      viewerName: auth.viewerName,
     });
   }
 
@@ -158,11 +175,9 @@ export async function GET(request: Request): Promise<Response> {
 }
 
 export async function PUT(request: Request): Promise<Response> {
-  const identity = await requireIdentity(request);
-  if (identity instanceof Response) return identity;
-  if (identity.kind !== 'person') {
-    return jsonResponse({ error: 'Signed-in person required' }, 403);
-  }
+  const auth = await authorizeViewer(request);
+  if (!auth.ok) return auth.response;
+
   if (!checkSameOriginWrite(request)) {
     return jsonResponse({ error: 'Cross-site write refused' }, 403);
   }

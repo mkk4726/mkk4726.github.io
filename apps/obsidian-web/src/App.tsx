@@ -1,436 +1,672 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
-  CalendarDays,
+  ArrowLeft,
+  ArrowRight,
+  Bookmark,
+  BookOpen,
+  Calendar,
   Cloud,
   CloudOff,
-  Compass,
-  FolderSearch,
-  Loader2,
-  Plane,
+  Command,
+  FileText,
+  Layers,
+  PanelLeft,
+  PanelRight,
+  PencilLine,
+  Plus,
   RefreshCw,
   Search,
-  Settings2,
-  WifiOff,
+  Settings,
+  Sparkles,
   X,
 } from 'lucide-react';
-import type { TabId } from './types';
-import { useVault, VaultProvider } from './hooks/useVault';
-import { TodayTab } from './components/TodayTab';
-import { TripTab } from './components/TripTab';
-import { ExploreTab } from './components/ExploreTab';
-import { SyncSettingsTab } from './components/SyncSettingsTab';
-import { NoteView } from './components/NoteView';
+import type { LeftSidebarTab, RightSidebarTab } from './types';
+import { VaultProvider, useVault } from './hooks/useVault';
+import { LeftSidebar } from './components/LeftSidebar';
+import { RightSidebar } from './components/RightSidebar';
+import { ObsidianPane } from './components/ObsidianPane';
+import { CommandPaletteModal, type PaletteMode } from './components/CommandPaletteModal';
+import { TemplatePickerModal } from './components/TemplatePickerModal';
+import { SettingsModal } from './components/SettingsModal';
 import { VoucherModal } from './components/VoucherModal';
 import { ConflictModal } from './components/ConflictModal';
 
-const NAV_ITEMS: Array<{ id: TabId; label: string; icon: React.ComponentType<{ className?: string }> }> = [
-  { id: 'today', label: '오늘', icon: CalendarDays },
-  { id: 'trip', label: '영국여행', icon: Plane },
-  { id: 'explore', label: '탐색', icon: FolderSearch },
-  { id: 'sync', label: '동기화', icon: Settings2 },
-];
-
-const QuickSwitcherModal: React.FC<{ open: boolean; onClose: () => void }> = ({
-  open,
-  onClose,
-}) => {
-  const { treeEntries, openNote, openVoucher } = useVault();
-  const [query, setQuery] = useState('');
-
-  useEffect(() => {
-    if (open) setQuery('');
-  }, [open]);
-
-  const results = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const list = treeEntries.filter((e) =>
-      ['md', 'pdf', 'png', 'jpg', 'jpeg', 'webp'].includes(e.ext),
-    );
-    if (!q) return list.slice(0, 15);
-    return list
-      .filter((e) => e.basename.toLowerCase().includes(q) || e.path.toLowerCase().includes(q))
-      .slice(0, 20);
-  }, [query, treeEntries]);
-
-  if (!open) return null;
-
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 px-3 pt-16 backdrop-blur-xs"
-      onClick={onClose}
-    >
-      <div
-        className="w-full max-w-lg overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center gap-2 border-b border-[var(--border)] px-3.5 py-3">
-          <Search className="h-4 w-4 text-[var(--muted)]" />
-          <input
-            autoFocus
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="노트 빠르게 열기 (Cmd+K)..."
-            className="flex-1 bg-transparent text-sm text-[var(--ink)] placeholder:text-[var(--muted)] focus:outline-none"
-          />
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded p-1 text-[var(--muted)] hover:bg-[var(--surface-subtle)]"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-        <div className="max-h-80 overflow-y-auto p-2">
-          {results.length === 0 ? (
-            <div className="py-8 text-center text-xs text-[var(--muted)]">검색 결과 없음</div>
-          ) : (
-            results.map((entry) => (
-              <button
-                key={entry.path}
-                type="button"
-                onClick={() => {
-                  if (entry.ext === 'md') openNote(entry.path);
-                  else openVoucher(entry);
-                  onClose();
-                }}
-                className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left hover:bg-[var(--surface-subtle)]"
-              >
-                <div className="min-w-0">
-                  <div className="truncate text-sm font-medium text-[var(--ink)]">
-                    {entry.basename}
-                  </div>
-                  <div className="truncate font-mono text-[11px] text-[var(--muted)]">
-                    {entry.folder || '/'}
-                  </div>
-                </div>
-                {entry.ext !== 'md' && (
-                  <span className="rounded bg-[var(--surface-subtle)] px-1.5 py-0.5 font-mono text-[10px] uppercase text-[var(--muted)]">
-                    {entry.ext}
-                  </span>
-                )}
-              </button>
-            ))
-          )}
-        </div>
-      </div>
-    </div>
-  );
-};
-
-const AppShell: React.FC = () => {
+const ObsidianShell: React.FC = () => {
   const {
     ready,
+    config,
     isConnected,
     isOnline,
     isSyncing,
     pendingOps,
     conflicts,
+    tabs,
     activeTab,
-    setActiveTab,
-    activeNotePath,
-    goBackNote,
-    closeNoteModal,
-    syncNow,
+    splitTab,
+    activeStats,
     toasts,
+    openDailyNote,
+    activateTab,
+    closeTab,
+    closeSplit,
+    setTabViewMode,
+    tabGoBack,
+    tabGoForward,
+    syncNow,
   } = useVault();
 
-  const [quickOpen, setQuickOpen] = useState(false);
+  // Desktop collapsible sidebars
+  const [leftOpen, setLeftOpen] = useState(true);
+  const [rightOpen, setRightOpen] = useState(true);
+  const [leftTab, setLeftTab] = useState<LeftSidebarTab>('files');
+  const [rightTab, setRightTab] = useState<RightSidebarTab>('outline');
 
+  // Mobile slide-over drawers & tab sheet
+  const [mobileLeftOpen, setMobileLeftOpen] = useState(false);
+  const [mobileRightOpen, setMobileRightOpen] = useState(false);
+  const [mobileTabsOpen, setMobileTabsOpen] = useState(false);
+
+  // Modals
+  const [paletteMode, setPaletteMode] = useState<PaletteMode | null>(null);
+  const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  // Global Obsidian keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      const mod = e.metaKey || e.ctrlKey;
+      if (!mod) return;
+      const key = e.key.toLowerCase();
+
+      if (key === 'p') {
         e.preventDefault();
-        setQuickOpen((v) => !v);
-      } else if (e.key === 'Escape' && quickOpen) {
-        setQuickOpen(false);
+        setPaletteMode((prev) => (prev === 'commands' ? null : 'commands'));
+      } else if (key === 'o' || key === 'k') {
+        e.preventDefault();
+        setPaletteMode((prev) => (prev === 'switcher' ? null : 'switcher'));
+      } else if (key === ',') {
+        e.preventDefault();
+        setSettingsOpen((v) => !v);
+      } else if (key === 'e' && activeTab) {
+        e.preventDefault();
+        setTabViewMode(activeTab.id, activeTab.viewMode === 'read' ? 'live' : 'read');
+      } else if (key === '\\') {
+        e.preventDefault();
+        if (e.shiftKey) setRightOpen((v) => !v);
+        else setLeftOpen((v) => !v);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [quickOpen]);
-
-  const handleSelectTab = (tab: TabId) => {
-    closeNoteModal();
-    setActiveTab(tab);
-  };
+  }, [activeTab, setTabViewMode]);
 
   if (!ready) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[var(--bg)] text-sm text-[var(--muted)]">
-        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-        Vault Pocket 준비 중...
+      <div className="flex h-full items-center justify-center bg-[var(--bg)] text-sm text-[var(--muted)]">
+        Vault 불러오는 중...
       </div>
     );
   }
 
-  return (
-    <div className="min-h-screen bg-[var(--bg)] text-[var(--ink)] md:flex">
-      {/* Desktop Left Rail */}
-      <aside className="hidden md:fixed md:inset-y-0 md:left-0 md:flex md:w-[240px] md:flex-col md:border-r md:border-[var(--border)] md:bg-[var(--surface)]">
-        <div className="flex items-center justify-between border-b border-[var(--border)] px-4 py-4">
-          <div className="flex items-center gap-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--ink)] text-[var(--surface)]">
-              <Compass className="h-4 w-4" />
-            </div>
-            <div>
-              <div className="text-sm font-bold leading-tight text-[var(--ink)]">Vault Pocket</div>
-              <div className="font-mono text-[10px] text-[var(--muted)]">
-                {isConnected ? 'obsidian-vault' : '샘플 모드'}
-              </div>
-            </div>
-          </div>
-        </div>
+  const activeTitle = activeTab
+    ? activeTab.path.split('/').pop()?.replace(/\.md$/i, '') ?? activeTab.path
+    : 'Obsidian';
+  const canGoBack = Boolean(activeTab && activeTab.historyIndex > 0);
+  const canGoForward = Boolean(activeTab && activeTab.historyIndex < activeTab.history.length - 1);
 
-        <div className="p-3">
+  return (
+    <div className="flex h-full w-full flex-col overflow-hidden bg-[var(--bg)] text-[var(--ink)]">
+      {/* ============================================================
+          MOBILE TOP HEADER (Pure Obsidian Mobile Style)
+         ============================================================ */}
+      <header className="flex h-11 shrink-0 items-center justify-between gap-1.5 border-b border-[var(--border)] bg-[var(--surface)] px-2 md:hidden">
+        <button
+          type="button"
+          onClick={() => setMobileLeftOpen(true)}
+          className="rounded-lg p-1.5 text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
+          aria-label="파일 탐색기 열기"
+        >
+          <PanelLeft className="h-5 w-5" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setPaletteMode('switcher')}
+          className="min-w-0 flex-1 truncate px-1 text-center text-sm font-semibold text-[var(--ink)]"
+        >
+          {activeTitle}
+        </button>
+
+        <div className="flex shrink-0 items-center gap-0.5">
+          {activeTab && (
+            <button
+              type="button"
+              onClick={() =>
+                setTabViewMode(activeTab.id, activeTab.viewMode === 'read' ? 'live' : 'read')
+              }
+              className="rounded-lg p-1.5 text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
+              aria-label={activeTab.viewMode === 'read' ? '편집 모드' : '읽기 모드'}
+            >
+              {activeTab.viewMode === 'read' ? (
+                <PencilLine className="h-4 w-4 text-[var(--accent)]" />
+              ) : (
+                <BookOpen className="h-4 w-4" />
+              )}
+            </button>
+          )}
+
           <button
             type="button"
-            onClick={() => setQuickOpen(true)}
-            className="flex w-full items-center justify-between rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-2 text-xs text-[var(--muted)] hover:border-[var(--accent)]"
+            onClick={() => setMobileTabsOpen(true)}
+            className="inline-flex h-7 min-w-[28px] items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--surface-subtle)] px-1.5 font-mono text-[11px] font-bold text-[var(--ink)]"
+            aria-label="열린 탭 목록"
           >
-            <span className="flex items-center gap-1.5">
-              <Search className="h-3.5 w-3.5" />
-              빠른 검색
-            </span>
-            <kbd className="rounded bg-[var(--surface)] px-1.5 py-0.5 font-mono text-[10px] border border-[var(--border)]">
-              ⌘K
-            </kbd>
+            {tabs.length}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setMobileRightOpen(true)}
+            className="rounded-lg p-1.5 text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
+            aria-label="개요 및 백링크 열기"
+          >
+            <PanelRight className="h-5 w-5" />
           </button>
         </div>
+      </header>
 
-        <nav className="flex-1 space-y-1 px-3">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = activeTab === item.id && !activeNotePath;
-            const badge =
-              item.id === 'sync' && pendingOps.length > 0 ? pendingOps.length : null;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => handleSelectTab(item.id)}
-                className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium transition-colors ${
-                  active
-                    ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
-                    : 'text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]'
-                }`}
-              >
-                <span className="flex items-center gap-2.5">
-                  <Icon className="h-4 w-4" />
-                  {item.label}
-                </span>
-                {badge !== null && (
-                  <span
-                    className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-bold ${
-                      conflicts.length > 0
-                        ? 'bg-amber-500 text-white'
-                        : 'bg-[var(--accent)] text-white'
+      {/* ============================================================
+          MAIN WORKSPACE BODY (Ribbon + Left + Tabs/Panes + Right)
+         ============================================================ */}
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        {/* Desktop Far-Left Ribbon */}
+        <aside className="hidden w-11 shrink-0 flex-col items-center justify-between border-r border-[var(--border)] bg-[var(--surface)] py-2 md:flex">
+          <div className="flex flex-col items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setLeftOpen((v) => !v)}
+              className={`rounded-lg p-2 transition-colors ${
+                leftOpen
+                  ? 'bg-[var(--surface-subtle)] text-[var(--ink)]'
+                  : 'text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]'
+              }`}
+              title="사이드바 토글 (⌘\\)"
+            >
+              <PanelLeft className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setPaletteMode('switcher')}
+              className="rounded-lg p-2 text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
+              title="빠른 전환 (⌘O)"
+            >
+              <Search className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setPaletteMode('commands')}
+              className="rounded-lg p-2 text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
+              title="명령 팔레트 (⌘P)"
+            >
+              <Command className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => openDailyNote()}
+              className="rounded-lg p-2 text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
+              title="오늘 하루기록 열기"
+            >
+              <Calendar className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTemplatesOpen(true)}
+              className="rounded-lg p-2 text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
+              title="템플릿 삽입"
+            >
+              <Sparkles className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setLeftTab('bookmarks');
+                setLeftOpen(true);
+              }}
+              className="rounded-lg p-2 text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
+              title="북마크"
+            >
+              <Bookmark className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="flex flex-col items-center gap-1">
+            <button
+              type="button"
+              onClick={() => void syncNow(true)}
+              disabled={isSyncing}
+              className="relative rounded-lg p-2 text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
+              title="지금 동기화"
+            >
+              <RefreshCw className={`h-4 w-4 ${isSyncing ? 'animate-spin text-[var(--accent)]' : ''}`} />
+              {pendingOps.length > 0 && (
+                <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-amber-500" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(true)}
+              className="rounded-lg p-2 text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
+              title="설정 (⌘,)"
+            >
+              <Settings className="h-4 w-4" />
+            </button>
+          </div>
+        </aside>
+
+        {/* Desktop Left Sidebar */}
+        {leftOpen && (
+          <aside className="hidden w-[264px] shrink-0 border-r border-[var(--border)] md:block">
+            <LeftSidebar activePanel={leftTab} onSelectPanel={setLeftTab} />
+          </aside>
+        )}
+
+        {/* Center Tabs + Panes */}
+        <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
+          {/* Desktop Obsidian Tab Strip */}
+          <div className="hidden h-9 shrink-0 items-center justify-between border-b border-[var(--border)] bg-[var(--surface)] px-1 md:flex">
+            <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto">
+              {tabs.map((tab) => {
+                const isActive = activeTab?.id === tab.id;
+                const isSplit = splitTab?.id === tab.id;
+                const label = tab.path.split('/').pop()?.replace(/\.md$/i, '') ?? tab.path;
+                return (
+                  <div
+                    key={tab.id}
+                    onClick={() => activateTab(tab.id)}
+                    className={`group flex h-7 max-w-[200px] shrink-0 cursor-pointer items-center gap-1.5 rounded-t-md border-b-2 px-2.5 text-xs transition-colors ${
+                      isActive
+                        ? 'border-[var(--accent)] bg-[var(--bg)] font-semibold text-[var(--ink)]'
+                        : isSplit
+                          ? 'border-[var(--accent)]/40 bg-[var(--surface-subtle)]/80 text-[var(--ink)]'
+                          : 'border-transparent text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]'
                     }`}
                   >
-                    {badge}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </nav>
+                    <FileText className="h-3 w-3 shrink-0 opacity-65" />
+                    <span className="truncate">{label}</span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        closeTab(tab.id);
+                      }}
+                      className="rounded p-0.5 opacity-0 hover:bg-[var(--surface-subtle)] group-hover:opacity-100"
+                      aria-label="탭 닫기"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                );
+              })}
 
-        <div className="border-t border-[var(--border)] p-3 text-xs">
-          <div className="flex items-center justify-between text-[var(--muted)]">
-            <span className="flex items-center gap-1.5">
-              {!isOnline ? (
-                <>
-                  <WifiOff className="h-3.5 w-3.5 text-amber-500" />
-                  오프라인
-                </>
-              ) : isConnected ? (
-                <>
-                  <Cloud className="h-3.5 w-3.5 text-[var(--success)]" />
-                  GitHub 연결됨
-                </>
-              ) : (
-                <>
-                  <CloudOff className="h-3.5 w-3.5 text-amber-500" />
-                  샘플 모드
-                </>
-              )}
-            </span>
-            {isConnected && isOnline && (
               <button
                 type="button"
-                onClick={() => void syncNow(false)}
-                disabled={isSyncing}
-                className="rounded-lg p-1 text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
-                title="지금 동기화"
+                onClick={() => setPaletteMode('switcher')}
+                className="ml-0.5 rounded-md p-1 text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
+                title="새 탭 열기 (⌘O)"
               >
-                <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+                <Plus className="h-3.5 w-3.5" />
               </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setRightOpen((v) => !v)}
+              className={`ml-1 rounded-md p-1.5 transition-colors ${
+                rightOpen
+                  ? 'bg-[var(--surface-subtle)] text-[var(--ink)]'
+                  : 'text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]'
+              }`}
+              title="오른쪽 사이드바 토글 (⌘⇧\\)"
+            >
+              <PanelRight className="h-4 w-4" />
+            </button>
+          </div>
+
+          {/* Primary + Optional Split Pane */}
+          <div className="flex min-h-0 flex-1 overflow-hidden">
+            {activeTab && (
+              <ObsidianPane
+                key={activeTab.id}
+                tab={activeTab}
+                isPrimary={true}
+                canSplit={!splitTab}
+              />
+            )}
+
+            {splitTab && (
+              <div className="hidden min-w-0 flex-1 border-l border-[var(--border)] md:flex">
+                <ObsidianPane
+                  key={splitTab.id}
+                  tab={splitTab}
+                  isPrimary={false}
+                  onCloseSplit={closeSplit}
+                  onFocusPane={() => activateTab(splitTab.id)}
+                />
+              </div>
             )}
           </div>
+        </main>
+
+        {/* Desktop Right Sidebar */}
+        {rightOpen && (
+          <aside className="hidden w-[252px] shrink-0 border-l border-[var(--border)] md:block">
+            <RightSidebar activePanel={rightTab} onSelectPanel={setRightTab} />
+          </aside>
+        )}
+      </div>
+
+      {/* ============================================================
+          DESKTOP OBSIDIAN STATUS BAR
+         ============================================================ */}
+      <footer className="hidden h-6 shrink-0 items-center justify-between border-t border-[var(--border)] bg-[var(--surface)] px-3 text-[11px] text-[var(--muted)] md:flex">
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setSettingsOpen(true)}
+            className="flex items-center gap-1 hover:text-[var(--ink)]"
+          >
+            {!isOnline ? (
+              <CloudOff className="h-3 w-3 text-amber-500" />
+            ) : (
+              <Cloud
+                className={`h-3 w-3 ${isConnected ? 'text-emerald-500' : 'text-[var(--muted)]'}`}
+              />
+            )}
+            <span>
+              {!isOnline
+                ? '오프라인'
+                : isConnected
+                  ? `${config.owner}/${config.repo}`
+                  : '샘플 모드 (설정에서 연결)'}
+            </span>
+          </button>
+
+          {conflicts.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(true)}
+              className="flex items-center gap-1 font-semibold text-amber-500 hover:underline"
+            >
+              <AlertTriangle className="h-3 w-3" />
+              충돌 {conflicts.length}건
+            </button>
+          )}
+
+          {pendingOps.length > 0 && conflicts.length === 0 && (
+            <span className="font-mono text-[var(--accent)]">
+              {isSyncing ? '동기화 중...' : `대기 ${pendingOps.length}건`}
+            </span>
+          )}
         </div>
-      </aside>
 
-      {/* Main Content Area */}
-      <div className="flex min-h-screen flex-1 flex-col md:pl-[240px]">
-        {/* Compact Sticky Top Header */}
-        <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--bg)]/90 backdrop-blur">
-          <div className="mx-auto flex h-13 max-w-3xl items-center justify-between gap-2 px-3 sm:px-5">
-            <div className="flex items-center gap-2 md:hidden">
-              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--ink)] text-[var(--surface)]">
-                <Compass className="h-3.5 w-3.5" />
-              </div>
-              <span className="text-sm font-bold tracking-tight">Vault Pocket</span>
+        <div className="flex items-center gap-3 font-mono">
+          <span>
+            Ln {activeStats.line}, Col {activeStats.col}
+          </span>
+          <span>{activeStats.words.toLocaleString()} words</span>
+          <span>{activeStats.chars.toLocaleString()} chars</span>
+          <span className="uppercase text-[10px]">
+            {activeTab?.viewMode === 'read'
+              ? 'Reading'
+              : activeTab?.viewMode === 'source'
+                ? 'Source'
+                : 'Live Preview'}
+          </span>
+        </div>
+      </footer>
+
+      {/* ============================================================
+          MOBILE OBSIDIAN 5-BUTTON BOTTOM BAR
+         ============================================================ */}
+      <nav
+        aria-label="Obsidian 모바일 하단 바"
+        className="flex h-13 shrink-0 items-center justify-around border-t border-[var(--border)] bg-[var(--surface)] px-2 pb-[env(safe-area-inset-bottom)] md:hidden"
+      >
+        <button
+          type="button"
+          disabled={!canGoBack}
+          onClick={() => activeTab && tabGoBack(activeTab.id)}
+          className="rounded-xl p-2 text-[var(--muted)] active:bg-[var(--surface-subtle)] disabled:opacity-30"
+          aria-label="뒤로"
+        >
+          <ArrowLeft className="h-5 w-5" />
+        </button>
+
+        <button
+          type="button"
+          disabled={!canGoForward}
+          onClick={() => activeTab && tabGoForward(activeTab.id)}
+          className="rounded-xl p-2 text-[var(--muted)] active:bg-[var(--surface-subtle)] disabled:opacity-30"
+          aria-label="앞으로"
+        >
+          <ArrowRight className="h-5 w-5" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => openDailyNote()}
+          className="rounded-xl p-2 text-[var(--accent)] active:bg-[var(--surface-subtle)]"
+          aria-label="오늘 하루기록"
+        >
+          <Calendar className="h-5 w-5" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setPaletteMode('switcher')}
+          className="rounded-xl p-2 text-[var(--muted)] active:bg-[var(--surface-subtle)]"
+          aria-label="빠른 전환"
+        >
+          <Search className="h-5 w-5" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setPaletteMode('commands')}
+          className="relative rounded-xl p-2 text-[var(--muted)] active:bg-[var(--surface-subtle)]"
+          aria-label="명령 팔레트 및 설정"
+        >
+          <Command className="h-5 w-5" />
+          {(pendingOps.length > 0 || conflicts.length > 0) && (
+            <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-amber-500" />
+          )}
+        </button>
+      </nav>
+
+      {/* ============================================================
+          MOBILE DRAWERS (Left Sidebar / Right Sidebar / Open Tabs)
+         ============================================================ */}
+      {mobileLeftOpen && (
+        <div
+          className="fixed inset-0 z-40 flex bg-black/50 backdrop-blur-xs md:hidden"
+          onClick={() => setMobileLeftOpen(false)}
+        >
+          <div
+            className="flex h-full w-[82vw] max-w-[320px] flex-col border-r border-[var(--border)] bg-[var(--surface)] shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex-1 overflow-hidden">
+              <LeftSidebar
+                activePanel={leftTab}
+                onSelectPanel={setLeftTab}
+                onSelectItem={() => setMobileLeftOpen(false)}
+              />
             </div>
-
-            <div className="hidden text-xs font-medium text-[var(--muted)] md:block">
-              {activeNotePath
-                ? activeNotePath
-                : activeTab === 'today'
-                  ? '하루기록 · Daily Note'
-                  : activeTab === 'trip'
-                    ? '영국여행 · 2026.12.12–12.22'
-                    : activeTab === 'explore'
-                      ? 'Vault 전체 탐색'
-                      : '동기화 · 오프라인 설정'}
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              {!isOnline && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
-                  <WifiOff className="h-3 w-3" />
-                  오프라인
-                </span>
-              )}
-
-              {conflicts.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => handleSelectTab('sync')}
-                  className="inline-flex items-center gap-1 rounded-full bg-amber-600 px-2.5 py-1 text-[11px] font-semibold text-white"
-                >
-                  <AlertTriangle className="h-3 w-3" />
-                  충돌 {conflicts.length}
-                </button>
-              )}
-
-              {!isConnected ? (
-                <button
-                  type="button"
-                  onClick={() => handleSelectTab('sync')}
-                  className="inline-flex items-center gap-1 rounded-full border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--accent)]"
-                >
-                  샘플 · 시크릿 설정
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => void syncNow(false)}
-                  disabled={!isOnline || isSyncing}
-                  className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--muted)] hover:text-[var(--ink)] disabled:opacity-50"
-                >
-                  <RefreshCw className={`h-3 w-3 ${isSyncing ? 'animate-spin text-[var(--accent)]' : ''}`} />
-                  {pendingOps.length > 0 ? `대기 ${pendingOps.length}` : '동기화'}
-                </button>
-              )}
-
+            <div className="flex items-center justify-between border-t border-[var(--border)] px-3 py-2">
               <button
                 type="button"
-                onClick={() => setQuickOpen(true)}
-                className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-1.5 text-[var(--muted)] hover:text-[var(--ink)] md:hidden"
-                aria-label="빠른 검색"
+                onClick={() => {
+                  setMobileLeftOpen(false);
+                  void syncNow(true);
+                }}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--muted)]"
               >
-                <Search className="h-4 w-4" />
+                <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+                동기화
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileLeftOpen(false);
+                  setSettingsOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--muted)]"
+              >
+                <Settings className="h-3.5 w-3.5" />
+                설정
               </button>
             </div>
           </div>
-        </header>
+        </div>
+      )}
 
-        {/* Scrollable Workspace Body */}
-        <main className="mx-auto w-full max-w-3xl flex-1 px-3 pt-4 pb-20 sm:px-5 md:pb-10">
-          {activeNotePath ? (
-            <NoteView path={activeNotePath} showBack onBack={goBackNote} />
-          ) : activeTab === 'today' ? (
-            <TodayTab />
-          ) : activeTab === 'trip' ? (
-            <TripTab />
-          ) : activeTab === 'explore' ? (
-            <ExploreTab />
-          ) : (
-            <SyncSettingsTab />
-          )}
-        </main>
-      </div>
+      {mobileRightOpen && (
+        <div
+          className="fixed inset-0 z-40 flex justify-end bg-black/50 backdrop-blur-xs md:hidden"
+          onClick={() => setMobileRightOpen(false)}
+        >
+          <div
+            className="h-full w-[80vw] max-w-[300px] border-l border-[var(--border)] bg-[var(--surface)] shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <RightSidebar
+              activePanel={rightTab}
+              onSelectPanel={setRightTab}
+              onSelectItem={() => setMobileRightOpen(false)}
+            />
+          </div>
+        </div>
+      )}
 
-      {/* Mobile Bottom Navigation */}
-      <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--border)] bg-[var(--surface)]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
-        <div className="mx-auto grid max-w-lg grid-cols-4">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = activeTab === item.id && !activeNotePath;
-            const badge =
-              item.id === 'sync' && pendingOps.length > 0 ? pendingOps.length : null;
-            return (
+      {mobileTabsOpen && (
+        <div
+          className="fixed inset-0 z-40 flex items-end bg-black/50 backdrop-blur-xs md:hidden"
+          onClick={() => setMobileTabsOpen(false)}
+        >
+          <div
+            className="w-full rounded-t-2xl border-t border-[var(--border)] bg-[var(--surface)] p-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <span className="inline-flex items-center gap-1.5 text-sm font-bold text-[var(--ink)]">
+                <Layers className="h-4 w-4 text-[var(--accent)]" />
+                열린 탭 ({tabs.length})
+              </span>
               <button
-                key={item.id}
                 type="button"
-                onClick={() => handleSelectTab(item.id)}
-                className={`relative flex flex-col items-center gap-0.5 py-2.5 text-[11px] font-medium transition-colors ${
-                  active ? 'text-[var(--accent)]' : 'text-[var(--muted)]'
-                }`}
+                onClick={() => {
+                  setMobileTabsOpen(false);
+                  setPaletteMode('switcher');
+                }}
+                className="inline-flex items-center gap-1 rounded-lg bg-[var(--accent)] px-2.5 py-1 text-xs font-semibold text-white"
               >
-                <Icon className="h-5 w-5" />
-                <span>{item.label}</span>
-                {badge !== null && (
-                  <span
-                    className={`absolute right-4 top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 font-mono text-[9px] font-bold text-white ${
-                      conflicts.length > 0 ? 'bg-amber-600' : 'bg-[var(--accent)]'
+                <Plus className="h-3.5 w-3.5" />
+                새 탭
+              </button>
+            </div>
+            <div className="max-h-[45vh] space-y-1.5 overflow-y-auto">
+              {tabs.map((tab) => {
+                const isActive = activeTab?.id === tab.id;
+                const label = tab.path.split('/').pop()?.replace(/\.md$/i, '') ?? tab.path;
+                return (
+                  <div
+                    key={tab.id}
+                    onClick={() => {
+                      activateTab(tab.id);
+                      setMobileTabsOpen(false);
+                    }}
+                    className={`flex items-center justify-between rounded-xl border px-3 py-2.5 ${
+                      isActive
+                        ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                        : 'border-[var(--border)] bg-[var(--bg)]'
                     }`}
                   >
-                    {badge}
-                  </span>
-                )}
-              </button>
-            );
-          })}
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-xs font-semibold text-[var(--ink)]">
+                        {label}
+                      </div>
+                      <div className="truncate text-[10px] text-[var(--muted)]">{tab.path}</div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        closeTab(tab.id);
+                      }}
+                      className="ml-2 rounded-md p-1 text-[var(--muted)] hover:bg-[var(--surface-subtle)]"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
         </div>
-      </nav>
+      )}
 
-      {/* Modals & Toasts */}
-      <QuickSwitcherModal open={quickOpen} onClose={() => setQuickOpen(false)} />
+      {/* ============================================================
+          OBSIDIAN MODALS & TOASTS
+         ============================================================ */}
+      {paletteMode && (
+        <CommandPaletteModal
+          mode={paletteMode}
+          onClose={() => setPaletteMode(null)}
+          onOpenTemplates={() => setTemplatesOpen(true)}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onToggleLeftSidebar={() => setLeftOpen((v) => !v)}
+          onToggleRightSidebar={() => setRightOpen((v) => !v)}
+        />
+      )}
+      {templatesOpen && <TemplatePickerModal onClose={() => setTemplatesOpen(false)} />}
+      {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}
       <VoucherModal />
       <ConflictModal />
 
-      {toasts.length > 0 && (
-        <div className="pointer-events-none fixed right-3 top-15 z-50 flex max-w-xs flex-col gap-2 sm:right-5">
-          {toasts.map((t) => (
-            <div
-              key={t.id}
-              className={`rounded-xl border px-3.5 py-2 text-xs font-medium shadow-lg backdrop-blur ${
-                t.tone === 'error'
-                  ? 'border-red-500/40 bg-red-950/90 text-red-100'
-                  : t.tone === 'warning'
-                    ? 'border-amber-500/40 bg-amber-950/90 text-amber-100'
-                    : t.tone === 'success'
-                      ? 'border-emerald-500/40 bg-emerald-950/90 text-emerald-100'
-                      : 'border-[var(--border)] bg-[var(--ink)] text-[var(--surface)]'
-              }`}
-            >
-              {t.text}
-            </div>
-          ))}
-        </div>
-      )}
+      {/* Toast stack */}
+      <div className="pointer-events-none fixed bottom-16 right-4 z-50 flex flex-col gap-1.5 md:bottom-9">
+        {toasts.map((toast) => (
+          <div
+            key={toast.id}
+            className={`pointer-events-auto max-w-xs rounded-xl border px-3 py-2 text-xs font-medium shadow-lg backdrop-blur ${
+              toast.tone === 'error'
+                ? 'border-red-500/40 bg-red-600 text-white'
+                : toast.tone === 'warning'
+                  ? 'border-amber-500/40 bg-amber-500 text-white'
+                  : toast.tone === 'success'
+                    ? 'border-emerald-500/40 bg-emerald-600 text-white'
+                    : 'border-[var(--border)] bg-[var(--surface)] text-[var(--ink)]'
+            }`}
+          >
+            {toast.text}
+          </div>
+        ))}
+      </div>
     </div>
   );
 };
 
-export function App() {
-  return (
-    <VaultProvider>
-      <AppShell />
-    </VaultProvider>
-  );
-}
+export const App: React.FC = () => (
+  <VaultProvider>
+    <ObsidianShell />
+  </VaultProvider>
+);
 
 export default App;

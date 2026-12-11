@@ -1,15 +1,15 @@
 @import "tailwindcss";
 
 :root {
-  --bg: #f6f5f1;
-  --surface: #ffffff;
-  --surface-subtle: #f1efe9;
-  --ink: #171c26;
-  --muted: #616b7c;
-  --border: #e4e1d8;
-  --border-strong: #cfc9bc;
-  --accent: #2249c8;
-  --accent-soft: rgba(34, 73, 200, 0.1);
+  --bg: #ffffff;
+  --surface: #f6f6f7;
+  --surface-subtle: #ededf0;
+  --ink: #1e2028;
+  --muted: #6c7080;
+  --border: #e3e4e8;
+  --border-strong: #cdd0d8;
+  --accent: #7c3aed;
+  --accent-soft: rgba(124, 58, 237, 0.12);
   --trip: #0d7a53;
   --success: #15803d;
   color-scheme: light;
@@ -17,15 +17,15 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not(.light) {
-    --bg: #101319;
-    --surface: #171c25;
-    --surface-subtle: #1f2633;
-    --ink: #e8edf5;
-    --muted: #96a2b6;
-    --border: #283141;
-    --border-strong: #39465c;
-    --accent: #739dff;
-    --accent-soft: rgba(115, 157, 255, 0.14);
+    --bg: #1e1e1e;
+    --surface: #262626;
+    --surface-subtle: #313134;
+    --ink: #dadada;
+    --muted: #999aa2;
+    --border: #333336;
+    --border-strong: #46464b;
+    --accent: #a882ff;
+    --accent-soft: rgba(168, 130, 255, 0.16);
     --trip: #2eb884;
     --success: #34d399;
     color-scheme: dark;
@@ -33,15 +33,15 @@
 }
 
 :root.dark {
-  --bg: #101319;
-  --surface: #171c25;
-  --surface-subtle: #1f2633;
-  --ink: #e8edf5;
-  --muted: #96a2b6;
-  --border: #283141;
-  --border-strong: #39465c;
-  --accent: #739dff;
-  --accent-soft: rgba(115, 157, 255, 0.14);
+  --bg: #1e1e1e;
+  --surface: #262626;
+  --surface-subtle: #313134;
+  --ink: #dadada;
+  --muted: #999aa2;
+  --border: #333336;
+  --border-strong: #46464b;
+  --accent: #a882ff;
+  --accent-soft: rgba(168, 130, 255, 0.16);
   --trip: #2eb884;
   --success: #34d399;
   color-scheme: dark;
@@ -52,9 +52,11 @@
 }
 
 html,
-body {
+body,
+#root {
   margin: 0;
   padding: 0;
+  height: 100%;
   background-color: var(--bg);
   color: var(--ink);
   font-family: "Noto Sans KR", "Apple SD Gothic Neo", system-ui, -apple-system, sans-serif;
@@ -65,10 +67,188 @@ body {
   font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
-/* Markdown editorial typography */
+/* ============================================================
+   Obsidian Live Preview (CodeMirror 6 Decorations)
+   ============================================================ */
+.obsidian-cm-host .cm-lp-h1 {
+  font-size: 1.55em;
+  font-weight: 700;
+  line-height: 1.35;
+  padding-top: 0.55em;
+  padding-bottom: 0.18em;
+  letter-spacing: -0.02em;
+}
+
+.obsidian-cm-host .cm-lp-h2 {
+  font-size: 1.25em;
+  font-weight: 700;
+  line-height: 1.4;
+  padding-top: 0.65em;
+  padding-bottom: 0.2em;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 0.25em;
+}
+
+.obsidian-cm-host .cm-lp-h3 {
+  font-size: 1.08em;
+  font-weight: 600;
+  line-height: 1.45;
+  padding-top: 0.45em;
+}
+
+.obsidian-cm-host .cm-lp-h4 {
+  font-size: 0.98em;
+  font-weight: 600;
+  color: var(--muted);
+  padding-top: 0.35em;
+}
+
+.obsidian-cm-host .cm-lp-syntax {
+  color: var(--muted);
+  opacity: 0.7;
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 0.85em;
+}
+
+.obsidian-cm-host .cm-lp-strong {
+  font-weight: 700;
+}
+
+.obsidian-cm-host .cm-lp-del {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+
+.obsidian-cm-host .cm-lp-code {
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 0.86em;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 0.08em 0.35em;
+}
+
+.obsidian-cm-host .cm-lp-codeblock {
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 0.87em;
+  background: var(--surface-subtle);
+  padding-left: 0.85em;
+  padding-right: 0.85em;
+}
+
+.obsidian-cm-host .cm-lp-codefence {
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-size: 0.78em;
+  color: var(--muted);
+  background: var(--surface-subtle);
+  padding-left: 0.85em;
+}
+
+.obsidian-cm-host .cm-lp-quote {
+  border-left: 3px solid var(--accent);
+  background: var(--surface-subtle);
+  padding-left: 0.85em;
+  color: var(--muted);
+}
+
+.obsidian-cm-host .cm-lp-callout-head {
+  border-left: 3px solid var(--accent);
+  background: var(--accent-soft);
+  padding-left: 0.85em;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.obsidian-cm-host .cm-lp-hr {
+  color: transparent;
+  position: relative;
+  line-height: 0.9;
+}
+
+.obsidian-cm-host .cm-lp-hr::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  border-top: 1px solid var(--border-strong);
+}
+
+.obsidian-cm-host .cm-lp-checkbox {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin-right: 6px;
+  vertical-align: -2px;
+  border-radius: 4px;
+  border: 1.5px solid var(--border-strong);
+  background: var(--surface);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.obsidian-cm-host .cm-lp-checkbox-checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.obsidian-cm-host .cm-lp-task-done {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+
+.obsidian-cm-host .cm-lp-bullet {
+  display: inline-block;
+  width: 14px;
+  text-align: center;
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.obsidian-cm-host .cm-lp-wikilink {
+  color: var(--accent);
+  text-decoration: underline;
+  text-decoration-color: var(--accent-soft);
+  text-underline-offset: 3px;
+  cursor: pointer;
+  font-weight: 500;
+}
+
+.obsidian-cm-host .cm-lp-wikilink:hover {
+  text-decoration-color: var(--accent);
+}
+
+.obsidian-cm-host .cm-lp-embed-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--accent);
+  font-size: 0.86em;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.obsidian-cm-host .cm-lp-extlink {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* ============================================================
+   Reading View Markdown Typography
+   ============================================================ */
 .md-prose {
   font-size: 15px;
-  line-height: 1.72;
+  line-height: 1.75;
   color: var(--ink);
   word-break: keep-all;
   overflow-wrap: break-word;
@@ -147,7 +327,7 @@ body {
 .md-prose blockquote {
   margin: 0.85rem 0;
   padding: 0.5rem 0.9rem;
-  border-left: 3px solid var(--border-strong);
+  border-left: 3px solid var(--accent);
   background: var(--surface-subtle);
   border-radius: 0 8px 8px 0;
   color: var(--muted);

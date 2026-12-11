@@ -5,8 +5,6 @@ import remarkGfm from 'remark-gfm';
 import type { Content, ListItem, Parent, Root } from 'mdast';
 import {
   AlertTriangle,
-  ChevronDown,
-  ChevronRight,
   Database,
   ExternalLink,
   FileText,
@@ -15,10 +13,9 @@ import {
   Paperclip,
 } from 'lucide-react';
 import type { TreeEntry } from '../types';
-import { normalizeDateValue, parseFrontmatter } from '../lib/frontmatter';
+import { parseFrontmatter } from '../lib/frontmatter';
 import { parseWikilinkInner, resolveVaultTarget, sanitizeExternalUrl } from '../lib/wikilink';
 import { useVault } from '../hooks/useVault';
-import { TaskBoard } from './TaskBoard';
 
 interface MarkdownViewProps {
   path: string;
@@ -106,21 +103,16 @@ export const MarkdownView: React.FC<MarkdownViewProps> = ({
   markdown,
   onToggleCheckbox,
 }) => {
-  const { treeEntries, openNote, openVoucher } = useVault();
-  const [fmOpen, setFmOpen] = useState(false);
+  const { treeEntries, openTab, openVoucher } = useVault();
 
   const parsed = useMemo(() => parseFrontmatter(markdown), [markdown]);
   const ast = useMemo(() => processor.parse(parsed.body) as Root, [parsed.body]);
-  const noteDate = useMemo(
-    () => normalizeDateValue(parsed.frontmatter['날짜']),
-    [parsed.frontmatter],
-  );
 
-  const handleWikilinkClick = (targetPath: string) => {
+  const handleWikilinkClick = (targetPath: string, newTab = false) => {
     const resolved = resolveVaultTarget(targetPath, treeEntries, path);
     if (!resolved) return;
     if (resolved.ext === 'md') {
-      openNote(resolved.path);
+      openTab(resolved.path, { newTab });
     } else if (['pdf', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'svg'].includes(resolved.ext)) {
       openVoucher(resolved);
     }
@@ -143,22 +135,18 @@ export const MarkdownView: React.FC<MarkdownViewProps> = ({
 
       if (isEmbed) {
         if (info.targetPath.endsWith('.base')) {
-          if (info.targetPath.includes('날짜별 할 일.base') && noteDate) {
-            out.push(<TaskBoard key={key} dateISO={noteDate} />);
-          } else {
-            out.push(
-              <div
-                key={key}
-                className="my-2 flex items-center gap-2 rounded-lg border border-dashed border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-2 text-xs text-[var(--muted)]"
-              >
-                <Database className="h-3.5 w-3.5 shrink-0" />
-                <span>
-                  Obsidian Base 뷰: <strong className="font-medium text-[var(--ink)]">{info.alias}</strong>
-                  {info.subpath ? ` #${info.subpath}` : ''}
-                </span>
-              </div>,
-            );
-          }
+          out.push(
+            <div
+              key={key}
+              className="my-2 flex items-center gap-2 rounded-lg border border-dashed border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-2 text-xs text-[var(--muted)]"
+            >
+              <Database className="h-3.5 w-3.5 shrink-0" />
+              <span>
+                Obsidian Base 뷰: <strong className="font-medium text-[var(--ink)]">{info.alias}</strong>
+                {info.subpath ? ` #${info.subpath}` : ''}
+              </span>
+            </div>,
+          );
         } else if (
           resolved &&
           ['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg'].includes(resolved.ext)
@@ -192,7 +180,7 @@ export const MarkdownView: React.FC<MarkdownViewProps> = ({
           <button
             key={key}
             type="button"
-            onClick={() => handleWikilinkClick(info.targetPath)}
+            onClick={(e) => handleWikilinkClick(info.targetPath, e.metaKey || e.ctrlKey)}
             className="inline cursor-pointer rounded px-0.5 font-medium text-[var(--accent)] underline decoration-[var(--accent)]/35 underline-offset-2 hover:bg-[var(--accent-soft)] hover:decoration-[var(--accent)]"
           >
             {info.alias}
@@ -460,66 +448,9 @@ export const MarkdownView: React.FC<MarkdownViewProps> = ({
     );
   };
 
-  const fmEntries = Object.entries(parsed.frontmatter).filter(
-    ([, v]) => v !== null && v !== undefined && String(v).trim() !== '',
-  );
-
   return (
-    <div className="space-y-3">
-      {parsed.hasFrontmatter && fmEntries.length > 0 && (
-        <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)]">
-          <button
-            type="button"
-            onClick={() => setFmOpen((o) => !o)}
-            className="flex w-full items-center justify-between px-3 py-2 text-xs font-medium text-[var(--muted)]"
-          >
-            <span className="flex items-center gap-1.5">
-              {fmOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
-              속성 (Properties) · {fmEntries.length}
-            </span>
-            <span className="flex items-center gap-1.5 font-mono text-[11px]">
-              {parsed.frontmatter['상태'] ? (
-                <span className="rounded bg-[var(--surface)] px-1.5 py-0.5 text-[var(--ink)] border border-[var(--border)]">
-                  {String(parsed.frontmatter['상태'])}
-                </span>
-              ) : null}
-              {parsed.frontmatter['점수'] ? (
-                <span className="rounded bg-[var(--accent-soft)] px-1.5 py-0.5 font-semibold text-[var(--accent)]">
-                  {String(parsed.frontmatter['점수'])}점
-                </span>
-              ) : null}
-            </span>
-          </button>
-
-          {fmOpen && (
-            <div className="border-t border-[var(--border)] px-3 py-2 text-xs">
-              <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">
-                {fmEntries.map(([k, v]) => (
-                  <React.Fragment key={k}>
-                    <dt className="font-medium text-[var(--muted)]">{k}</dt>
-                    <dd className="min-w-0 break-words text-[var(--ink)]">
-                      {Array.isArray(v)
-                        ? v.map((item, idx) => (
-                            <span
-                              key={idx}
-                              className="mr-1 inline-block rounded bg-[var(--surface)] px-1.5 py-0.5 border border-[var(--border)]"
-                            >
-                              {renderTextWithWikilinks(String(item), `fm-${k}-${idx}`)}
-                            </span>
-                          ))
-                        : renderTextWithWikilinks(String(v), `fm-${k}`)}
-                    </dd>
-                  </React.Fragment>
-                ))}
-              </dl>
-            </div>
-          )}
-        </div>
-      )}
-
-      <article className="md-prose">
-        {ast.children.map((node, idx) => renderNode(node, `root-${idx}`))}
-      </article>
-    </div>
+    <article className="md-prose">
+      {ast.children.map((node, idx) => renderNode(node, `root-${idx}`))}
+    </article>
   );
 };
