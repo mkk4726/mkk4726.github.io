@@ -1,0 +1,381 @@
+import React, { useEffect, useImperativeHandle, useRef } from 'react';
+import { Compartment, EditorState } from '@codemirror/state';
+import { EditorView, keymap, placeholder as cmPlaceholder } from '@codemirror/view';
+import { defaultKeymap, history, historyKeymap, redo, undo } from '@codemirror/commands';
+import { markdown } from '@codemirror/lang-markdown';
+import { autocompletion, type CompletionContext } from '@codemirror/autocomplete';
+import {
+  Bold,
+  CheckSquare,
+  Clock,
+  Hash,
+  Link2,
+  Quote,
+  Redo2,
+  Save,
+  Undo2,
+} from 'lucide-react';
+import type { TreeEntry } from '../types';
+import { createLivePreviewExtension } from '../lib/cmLivePreview';
+import { formatTimeHHMM } from '../lib/dates';
+import { useVault } from '../hooks/useVault';
+
+export interface ObsidianEditorHandle {
+  scrollToLine: (lineNumber: number) => void;
+  insertText: (snippet: string) => void;
+  focus: () => void;
+}
+
+interface ObsidianEditorProps {
+  value: string;
+  livePreview: boolean;
+  onChange: (next: string) => void;
+  onSave: () => void;
+  onWikilinkClick: (targetPath: string, newTab: boolean) => void;
+  onCursorChange?: (info: { line: number; col: number }) => void;
+  dirty: boolean;
+  treeEntries: TreeEntry[];
+}
+
+export const ObsidianEditor = React.forwardRef<ObsidianEditorHandle, ObsidianEditorProps>(
+  (
+    {
+      value,
+      livePreview,
+      onChange,
+      onSave,
+      onWikilinkClick,
+      onCursorChange,
+      dirty,
+      treeEntries,
+    },
+    ref,
+  ) => {
+    const { config } = useVault();
+    const containerRef = useRef<HTMLDivElement | null>(null);
+    const viewRef = useRef<EditorView | null>(null);
+    const liveCompRef = useRef<Compartment>(new Compartment());
+    const onChangeRef = useRef(onChange);
+    const onSaveRef = useRef(onSave);
+    const onWikilinkRef = useRef(onWikilinkClick);
+    const onCursorRef = useRef(onCursorChange);
+    const treeRef = useRef(treeEntries);
+
+    onChangeRef.current = onChange;
+    onSaveRef.current = onSave;
+    onWikilinkRef.current = onWikilinkClick;
+    onCursorRef.current = onCursorChange;
+    treeRef.current = treeEntries;
+
+    useImperativeHandle(ref, () => ({
+      scrollToLine(lineNumber: number) {
+        const view = viewRef.current;
+        if (!view) return;
+        const clamped = Math.max(1, Math.min(lineNumber, view.state.doc.lines));
+        const line = view.state.doc.line(clamped);
+        view.dispatch({
+          selection: { anchor: line.from },
+          effects: EditorView.scrollIntoView(line.from, { y: 'start', yMargin: 40 }),
+        });
+        view.focus();
+      },
+      insertText(snippet: string) {
+        const view = viewRef.current;
+        if (!view) return;
+        const { from, to } = view.state.selection.main;
+        view.dispatch({
+          changes: { from, to, insert: snippet },
+          selection: { anchor: from + snippet.length },
+        });
+        view.focus();
+      },
+      focus() {
+        viewRef.current?.focus();
+      },
+    }));
+
+    useEffect(() => {
+      if (!containerRef.current) return;
+
+      const wikilinkSource = (context: CompletionContext) => {
+        const match = context.matchBefore(/\[\[[^\]\n]*$/);
+        if (!match) return null;
+        const query = match.text.slice(2).toLowerCase();
+        const options = treeRef.current
+          .filter((e) => e.ext === 'md')
+          .filter(
+            (e) =>
+              !query ||
+              e.basename.toLowerCase().includes(query) ||
+              e.path.toLowerCase().includes(query),
+          )
+          .slice(0, 24)
+          .map((e) => {
+            const withoutExt = e.path.replace(/\.md$/i, '');
+            return {
+              label: e.basename,
+              detail: e.folder || '/',
+              apply: `[[${withoutExt}|${e.basename}]]`,
+            };
+          });
+
+        return {
+          from: match.from,
+          options,
+          filter: false,
+        };
+      };
+
+      const editorTheme = EditorView.theme({
+        '&': {
+          backgroundColor: 'transparent',
+          color: 'var(--ink)',
+          fontSize: '15px',
+          lineHeight: '1.75',
+          minHeight: '55vh',
+        },
+        '.cm-scroller': {
+          fontFamily: '"Noto Sans KR", "Apple SD Gothic Neo", system-ui, sans-serif',
+        },
+        '.cm-content': {
+          padding: '4px 0 120px',
+          caretColor: 'var(--accent)',
+        },
+        '.cm-line': {
+          padding: '1px 2px',
+        },
+        '&.cm-focused': {
+          outline: 'none',
+        },
+        '.cm-selectionBackground, ::selection': {
+          backgroundColor: 'var(--accent-soft) !important',
+        },
+        '.cm-tooltip-autocomplete': {
+          backgroundColor: 'var(--surface)',
+          border: '1px solid var(--border)',
+          borderRadius: '10px',
+          boxShadow: '0 12px 32px rgba(0,0,0,0.2)',
+          overflow: 'hidden',
+          zIndex: '60',
+        },
+        '.cm-tooltip-autocomplete ul li': {
+          padding: '6px 10px',
+          fontSize: '13px',
+        },
+        '.cm-tooltip-autocomplete ul li[aria-selected]': {
+          backgroundColor: 'var(--accent-soft)',
+          color: 'var(--ink)',
+        },
+      });
+
+      const liveExt = createLivePreviewExtension({
+        onWikilinkClick: (target, newTab) => onWikilinkRef.current(target, newTab),
+      });
+
+      const state = EditorState.create({
+        doc: value,
+        extensions: [
+          history(),
+          markdown(),
+          EditorView.lineWrapping,
+          cmPlaceholder('여기를 탭해서 바로 작성하세요...'),
+          autocompletion({ override: [wikilinkSource] }),
+          liveCompRef.current.of(livePreview ? liveExt : []),
+          editorTheme,
+          keymap.of([
+            {
+              key: 'Mod-s',
+              run: () => {
+                onSaveRef.current();
+                return true;
+              },
+            },
+            ...defaultKeymap,
+            ...historyKeymap,
+          ]),
+          EditorView.updateListener.of((update) => {
+            if (update.docChanged) {
+              onChangeRef.current(update.state.doc.toString());
+            }
+            if (update.selectionSet && onCursorRef.current) {
+              const head = update.state.selection.main.head;
+              const line = update.state.doc.lineAt(head);
+              onCursorRef.current({ line: line.number, col: head - line.from + 1 });
+            }
+          }),
+        ],
+      });
+
+      const view = new EditorView({
+        state,
+        parent: containerRef.current,
+      });
+      viewRef.current = view;
+
+      return () => {
+        view.destroy();
+        viewRef.current = null;
+      };
+    }, []);
+
+    // Toggle Live Preview vs Source Mode dynamically without recreating editor
+    useEffect(() => {
+      const view = viewRef.current;
+      if (!view) return;
+      const liveExt = createLivePreviewExtension({
+        onWikilinkClick: (target, newTab) => onWikilinkRef.current(target, newTab),
+      });
+      view.dispatch({
+        effects: liveCompRef.current.reconfigure(livePreview ? liveExt : []),
+      });
+    }, [livePreview]);
+
+    // Sync external value changes (note switch / auto-merge / template insert)
+    useEffect(() => {
+      const view = viewRef.current;
+      if (!view) return;
+      const current = view.state.doc.toString();
+      if (current !== value) {
+        view.dispatch({
+          changes: { from: 0, to: current.length, insert: value },
+        });
+      }
+    }, [value]);
+
+    const insertAtCursor = (snippet: string, wrapEnd?: string) => {
+      const view = viewRef.current;
+      if (!view) return;
+      const { from, to } = view.state.selection.main;
+      if (wrapEnd) {
+        const selected = view.state.sliceDoc(from, to);
+        const inserted = `${snippet}${selected}${wrapEnd}`;
+        view.dispatch({
+          changes: { from, to, insert: inserted },
+          selection: { anchor: from + snippet.length + selected.length },
+        });
+      } else {
+        view.dispatch({
+          changes: { from, to, insert: snippet },
+          selection: { anchor: from + snippet.length },
+        });
+      }
+      view.focus();
+    };
+
+    return (
+      <div className="flex flex-col">
+        <div ref={containerRef} className="obsidian-cm-host" />
+
+        {/* Obsidian Formatting Bar (always accessible on mobile, subtle sticky bar on desktop when dirty or editing) */}
+        <div className="sticky bottom-[58px] z-20 mt-2 flex items-center justify-between gap-1 overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--surface)]/95 px-2 py-1.5 shadow-sm backdrop-blur md:bottom-2">
+          <div className="flex items-center gap-0.5">
+            <button
+              type="button"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                insertAtCursor('- [ ] ');
+              }}
+              className="rounded-lg p-1.5 text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
+              title="체크박스 (- [ ])"
+            >
+              <CheckSquare className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                insertAtCursor('[[');
+              }}
+              className="rounded-lg p-1.5 text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
+              title="위키링크 ([[)"
+            >
+              <Link2 className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                insertAtCursor('**', '**');
+              }}
+              className="rounded-lg p-1.5 text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
+              title="굵게 (**)"
+            >
+              <Bold className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                insertAtCursor('## ');
+              }}
+              className="rounded-lg p-1.5 text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
+              title="제목 (##)"
+            >
+              <Hash className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                insertAtCursor('> ');
+              }}
+              className="rounded-lg p-1.5 text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
+              title="인용 (>)"
+            >
+              <Quote className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                insertAtCursor(`- ${formatTimeHHMM(new Date(), config.timezone)} `);
+              }}
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 font-mono text-[11px] font-medium text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
+              title="현재 시각 스탬프"
+            >
+              <Clock className="h-3.5 w-3.5" />
+              HH:mm
+            </button>
+            <button
+              type="button"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                if (viewRef.current) undo(viewRef.current);
+              }}
+              className="rounded-lg p-1.5 text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
+              title="실행 취소"
+            >
+              <Undo2 className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                if (viewRef.current) redo(viewRef.current);
+              }}
+              className="rounded-lg p-1.5 text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
+              title="다시 실행"
+            >
+              <Redo2 className="h-4 w-4" />
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={onSave}
+            disabled={!dirty}
+            className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
+              dirty
+                ? 'bg-[var(--accent)] text-white'
+                : 'bg-[var(--surface-subtle)] text-[var(--muted)]'
+            }`}
+          >
+            <Save className="h-3.5 w-3.5" />
+            {dirty ? '저장' : '저장됨'}
+          </button>
+        </div>
+      </div>
+    );
+  },
+);
+ObsidianEditor.displayName = 'ObsidianEditor';

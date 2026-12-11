@@ -1,7 +1,9 @@
-import { parse as parseYaml } from 'yaml';
+import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 
 export interface ParsedDocument {
   frontmatter: Record<string, unknown>;
+  /** Exact raw frontmatter prefix including delimiters & trailing newline (`rawFrontmatter + body === markdown`) */
+  rawFrontmatter: string;
   body: string;
   /** 1-based line number where `body` starts in the original markdown file */
   bodyStartLine: number;
@@ -15,6 +17,7 @@ export function parseFrontmatter(markdown: string): ParsedDocument {
   if (!match) {
     return {
       frontmatter: {},
+      rawFrontmatter: '',
       body: markdown,
       bodyStartLine: 1,
       hasFrontmatter: false,
@@ -36,6 +39,7 @@ export function parseFrontmatter(markdown: string): ParsedDocument {
   const body = markdown.slice(matchedText.length);
   return {
     frontmatter,
+    rawFrontmatter: matchedText,
     body,
     bodyStartLine: consumedLines + 1,
     hasFrontmatter: true,
@@ -80,6 +84,42 @@ export function updateFrontmatterScalar(
   const eol = markdown.includes('\r\n') ? '\r\n' : '\n';
   const rest = markdown.slice(match[0].length);
   return `---${eol}${updatedLines.join(eol)}${eol}---${eol}${rest}`;
+}
+
+/**
+ * Updates or adds any frontmatter property (scalar, number, boolean, or string array)
+ * cleanly via YAML serialization while keeping the markdown body completely untouched.
+ */
+export function setFrontmatterProperty(
+  markdown: string,
+  key: string,
+  value: unknown,
+): string {
+  const parsed = parseFrontmatter(markdown);
+  const nextFm: Record<string, unknown> = { ...parsed.frontmatter, [key]: value };
+  const serialized = stringifyYaml(nextFm, { lineWidth: 0 }).trimEnd();
+  const eol = markdown.includes('\r\n') ? '\r\n' : '\n';
+  if (!parsed.hasFrontmatter) {
+    return `---${eol}${serialized}${eol}---${eol}${eol}${parsed.body}`;
+  }
+  return `---${eol}${serialized}${eol}---${eol}${parsed.body}`;
+}
+
+/**
+ * Removes a property key from YAML frontmatter while keeping the body untouched.
+ */
+export function removeFrontmatterProperty(markdown: string, key: string): string {
+  const parsed = parseFrontmatter(markdown);
+  if (!parsed.hasFrontmatter || !(key in parsed.frontmatter)) return markdown;
+  const nextFm: Record<string, unknown> = { ...parsed.frontmatter };
+  delete nextFm[key];
+  const keys = Object.keys(nextFm);
+  if (keys.length === 0) {
+    return parsed.body.replace(/^\r?\n/, '');
+  }
+  const serialized = stringifyYaml(nextFm, { lineWidth: 0 }).trimEnd();
+  const eol = markdown.includes('\r\n') ? '\r\n' : '\n';
+  return `---${eol}${serialized}${eol}---${eol}${parsed.body}`;
 }
 
 export function normalizeDateValue(value: unknown): string {
