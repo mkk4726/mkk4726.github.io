@@ -367,20 +367,22 @@ export const MarkdownView: React.FC<MarkdownViewProps> = ({
 
       case 'table': {
         const [headerRow, ...bodyRows] = node.children;
+        const aligns = node.align ?? [];
         return (
           <div
             key={key}
             onTouchStart={(e) => e.stopPropagation()}
-            className="my-3 w-full max-w-full overflow-x-auto overscroll-x-contain rounded-lg border border-[var(--border)]"
+            className="my-3 w-full max-w-full overflow-x-auto overscroll-x-contain rounded-xl border border-[var(--border)] bg-[var(--bg)]"
           >
-            <table className="w-full border-collapse text-sm">
+            <table className="w-full border-collapse text-[13px] leading-relaxed">
               {headerRow && (
-                <thead className="bg-[var(--surface-subtle)]">
+                <thead className="bg-[var(--surface)]">
                   <tr>
                     {headerRow.children.map((cell, ci) => (
                       <th
                         key={`${key}-h-${ci}`}
-                        className="border-b border-[var(--border)] px-3 py-2 text-left text-xs font-semibold text-[var(--muted)]"
+                        style={{ textAlign: aligns[ci] ?? 'left' }}
+                        className="whitespace-nowrap border-b border-[var(--border)] px-3 py-2 text-xs font-semibold text-[var(--muted)]"
                       >
                         {cell.children.map((c, j) => renderNode(c, `${key}-h-${ci}-${j}`))}
                       </th>
@@ -390,9 +392,16 @@ export const MarkdownView: React.FC<MarkdownViewProps> = ({
               )}
               <tbody>
                 {bodyRows.map((row, ri) => (
-                  <tr key={`${key}-r-${ri}`} className="border-b border-[var(--border)] last:border-b-0">
+                  <tr
+                    key={`${key}-r-${ri}`}
+                    className="border-b border-[var(--border)]/80 last:border-b-0 odd:bg-[var(--bg)] even:bg-[var(--surface)]/45"
+                  >
                     {row.children.map((cell, ci) => (
-                      <td key={`${key}-c-${ri}-${ci}`} className="px-3 py-2 align-top">
+                      <td
+                        key={`${key}-c-${ri}-${ci}`}
+                        style={{ textAlign: aligns[ci] ?? 'left' }}
+                        className="min-w-[76px] px-3 py-2 align-top"
+                      >
                         {cell.children.map((c, j) => renderNode(c, `${key}-c-${ri}-${ci}-${j}`))}
                       </td>
                     ))}

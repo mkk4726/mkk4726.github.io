@@ -107,6 +107,95 @@ body,
   overflow: hidden;
   contain: layout style;
 }
+
+.obsidian-cm-host .cm-lp-table-wrap {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  margin: 10px 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  overflow: hidden;
+  contain: layout style;
+}
+
+.obsidian-cm-host .cm-lp-table-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-subtle);
+}
+
+.obsidian-cm-host .cm-lp-table-meta {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.obsidian-cm-host .cm-lp-table-edit-btn {
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.obsidian-cm-host .cm-lp-table-edit-btn:active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.obsidian-cm-host .cm-lp-table-scroll {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.obsidian-cm-host .cm-lp-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  line-height: 1.5;
+  background: var(--bg);
+}
+
+.obsidian-cm-host .cm-lp-table th {
+  white-space: nowrap;
+  padding: 8px 11px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.obsidian-cm-host .cm-lp-table td {
+  min-width: 72px;
+  padding: 8px 11px;
+  border-bottom: 1px solid var(--border);
+  color: var(--ink);
+  vertical-align: top;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+
+.obsidian-cm-host .cm-lp-table tbody tr:nth-child(even) {
+  background: color-mix(in srgb, var(--surface) 45%, transparent);
+}
+
+.obsidian-cm-host .cm-lp-table tbody tr:last-child td {
+  border-bottom: none;
+}
 .obsidian-cm-host .cm-lp-h1 {
   font-size: 1.55em;
   font-weight: 700;
