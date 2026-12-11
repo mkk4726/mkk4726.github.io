@@ -19,6 +19,7 @@ import {
   Sun,
 } from 'lucide-react';
 import { useVault } from '../hooks/useVault';
+import { QUICK_SWITCHER_VIEWABLE_EXTS } from '../lib/fileViewer';
 
 export type PaletteMode = 'switcher' | 'commands';
 
@@ -54,6 +55,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     activeTab,
     openTab,
     openDailyNote,
+    openVoucher,
     saveNote,
     setTabViewMode,
     splitActiveTab,
@@ -174,22 +176,22 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
 
   const switcherItems = useMemo(() => {
     if (mode !== 'switcher') return [];
-    const mdEntries = treeEntries.filter(
-      (e) => (e.ext === 'md' || e.ext === 'base') && !e.path.startsWith('.obsidian/'),
+    const entries = treeEntries.filter(
+      (e) => QUICK_SWITCHER_VIEWABLE_EXTS.has(e.ext.toLowerCase()) && !e.path.startsWith('.obsidian/'),
     );
     const q = query.trim().toLowerCase();
     if (!q) {
-      const byPath = new Map(mdEntries.map((e) => [e.path, e]));
+      const byPath = new Map(entries.map((e) => [e.path, e]));
       const recent = recentPaths
         .map((p) => byPath.get(p))
         .filter((e): e is NonNullable<typeof e> => Boolean(e));
-      const rest = mdEntries.filter((e) => !recentPaths.includes(e.path)).slice(0, 30);
+      const rest = entries.filter((e) => !recentPaths.includes(e.path)).slice(0, 30);
       return [...recent, ...rest].slice(0, 35);
     }
-    const exactBase: typeof mdEntries = [];
-    const startsWith: typeof mdEntries = [];
-    const contains: typeof mdEntries = [];
-    for (const e of mdEntries) {
+    const exactBase: typeof entries = [];
+    const startsWith: typeof entries = [];
+    const contains: typeof entries = [];
+    for (const e of entries) {
       const base = e.basename.toLowerCase();
       const full = e.path.toLowerCase();
       if (base === q) exactBase.push(e);
@@ -221,7 +223,11 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     if (selectedIdx < switcherItems.length) {
       const entry = switcherItems[selectedIdx];
       if (!entry) return;
-      openTab(entry.path, { newTab });
+      if (entry.ext === 'md' || entry.ext === 'base') {
+        openTab(entry.path, { newTab });
+      } else {
+        openVoucher(entry);
+      }
       onClose();
       return;
     }
@@ -325,7 +331,11 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                   type="button"
                   onMouseEnter={() => setSelectedIdx(idx)}
                   onClick={(e) => {
-                    openTab(entry.path, { newTab: e.metaKey || e.ctrlKey });
+                    if (entry.ext === 'md' || entry.ext === 'base') {
+                      openTab(entry.path, { newTab: e.metaKey || e.ctrlKey });
+                    } else {
+                      openVoucher(entry);
+                    }
                     onClose();
                   }}
                   className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left transition-colors ${
@@ -336,7 +346,14 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                 >
                   <FileText className="h-3.5 w-3.5 shrink-0 opacity-70" />
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-xs font-medium">{entry.basename}</div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate text-xs font-medium">{entry.basename}</span>
+                      {entry.ext !== 'md' && (
+                        <span className="shrink-0 rounded bg-[var(--surface-subtle)] px-1 font-mono text-[9px] uppercase text-[var(--muted)]">
+                          {entry.ext}
+                        </span>
+                      )}
+                    </div>
                     <div className="truncate text-[10px] text-[var(--muted)]">
                       {entry.folder || '/'}
                     </div>

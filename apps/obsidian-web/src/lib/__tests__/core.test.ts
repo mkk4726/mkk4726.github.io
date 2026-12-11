@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { getIsoWeekInfo, getKoreanWeekday, shiftDateISO } from '../dates';
 import {
+  buildSandboxedHtmlDoc,
+  classifyViewerKind,
+  parseDelimitedText,
+} from '../fileViewer';
+import {
   appendQuickLogEntry,
   buildDailyNoteTemplate,
   toggleCheckboxAtLine,
@@ -333,5 +338,38 @@ views:
     expect(rows).toHaveLength(1);
     expect(rows[0].progressPct).toBe(50);
     expect(rows[0].formulas['남은분량']).toBe('134 쪽');
+  });
+});
+
+describe('fileViewer (sandboxed HTML & delimited parser)', () => {
+  it('classifies viewable extensions cleanly', () => {
+    expect(classifyViewerKind('html')).toBe('html');
+    expect(classifyViewerKind('HTM')).toBe('html');
+    expect(classifyViewerKind('csv')).toBe('csv');
+    expect(classifyViewerKind('json')).toBe('json');
+    expect(classifyViewerKind('canvas')).toBe('json');
+    expect(classifyViewerKind('pdf')).toBe('pdf');
+    expect(classifyViewerKind('png')).toBe('image');
+    expect(classifyViewerKind('txt')).toBe('text');
+    expect(classifyViewerKind('zip')).toBe('binary');
+  });
+
+  it('strips scripts and injects strict CSP meta into sandboxed HTML', () => {
+    const html = '<html><head><title>Ticket</title></head><body><h1>London</h1><script>alert(1)</script></body></html>';
+    const out = buildSandboxedHtmlDoc(html);
+    expect(out).not.toContain('<script');
+    expect(out).not.toContain('alert(1)');
+    expect(out).toContain('Content-Security-Policy');
+    expect(out).toContain('<h1>London</h1>');
+  });
+
+  it('parses quoted CSV fields with commas and escaped quotes', () => {
+    const csv = '이름,메모,가격\n"런던 패스","빅벤, 타워브릿지 ""필수""",£95\n유로스타,예약완료,€70\n';
+    const rows = parseDelimitedText(csv, ',');
+    expect(rows).toEqual([
+      ['이름', '메모', '가격'],
+      ['런던 패스', '빅벤, 타워브릿지 "필수"', '£95'],
+      ['유로스타', '예약완료', '€70'],
+    ]);
   });
 });

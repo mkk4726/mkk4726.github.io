@@ -101,6 +101,9 @@ export function sanitizeExternalUrl(url: string | null | undefined): string | nu
 
 export function getMimeTypeFromExt(ext: string): string {
   switch (ext.toLowerCase()) {
+    case 'html':
+    case 'htm':
+      return 'text/html; charset=utf-8';
     case 'pdf':
       return 'application/pdf';
     case 'png':
@@ -114,8 +117,38 @@ export function getMimeTypeFromExt(ext: string): string {
       return 'image/gif';
     case 'svg':
       return 'image/svg+xml';
+    case 'csv':
+      return 'text/csv; charset=utf-8';
+    case 'tsv':
+      return 'text/tab-separated-values; charset=utf-8';
+    case 'json':
+    case 'canvas':
+      return 'application/json; charset=utf-8';
+    case 'txt':
+    case 'log':
+    case 'yml':
+    case 'yaml':
+    case 'xml':
+    case 'css':
+    case 'js':
+    case 'ts':
+    case 'tsx':
+    case 'py':
+    case 'sh':
+    case 'sql':
+      return 'text/plain; charset=utf-8';
     case 'mp3':
       return 'audio/mpeg';
+    case 'm4a':
+      return 'audio/mp4';
+    case 'wav':
+      return 'audio/wav';
+    case 'ogg':
+      return 'audio/ogg';
+    case 'mp4':
+      return 'video/mp4';
+    case 'webm':
+      return 'video/webm';
     default:
       return 'application/octet-stream';
   }
