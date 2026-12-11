@@ -8,6 +8,7 @@ import { autocompletion, type CompletionContext } from '@codemirror/autocomplete
 import {
   Bold,
   CheckSquare,
+  ChevronDown,
   Clock,
   Hash,
   Link2,
@@ -35,6 +36,7 @@ export interface ObsidianEditorHandle {
 interface ObsidianEditorProps {
   value: string;
   livePreview: boolean;
+  keyboardOpen?: boolean;
   contextNote?: BaseContextNote;
   onChange: (next: string) => void;
   onSave: () => void;
@@ -49,6 +51,7 @@ export const ObsidianEditor = React.forwardRef<ObsidianEditorHandle, ObsidianEdi
     {
       value,
       livePreview,
+      keyboardOpen = false,
       contextNote,
       onChange,
       onSave,
@@ -161,7 +164,7 @@ export const ObsidianEditor = React.forwardRef<ObsidianEditorHandle, ObsidianEdi
         '&': {
           backgroundColor: 'transparent',
           color: 'var(--ink)',
-          fontSize: '15px',
+          fontSize: '16px',
           lineHeight: '1.75',
           minHeight: '55vh',
         },
@@ -319,8 +322,12 @@ export const ObsidianEditor = React.forwardRef<ObsidianEditorHandle, ObsidianEdi
           ),
         )}
 
-        {/* Obsidian Formatting Bar */}
-        <div className="sticky bottom-[58px] z-20 mt-2 flex items-center justify-between gap-1 overflow-x-auto rounded-xl border border-[var(--border)] bg-[var(--surface)]/95 px-2 py-1.5 shadow-sm backdrop-blur md:bottom-2">
+        {/* Android Keyboard-Docked Obsidian Formatting Bar */}
+        <div
+          className={`sticky z-20 mt-2 flex items-center justify-between gap-1 overflow-x-auto border border-[var(--border)] bg-[var(--surface)]/95 px-2 py-1.5 shadow-md backdrop-blur ${
+            keyboardOpen ? 'bottom-0 -mx-4 rounded-none border-x-0' : 'bottom-2 rounded-2xl'
+          }`}
+        >
           <div className="flex items-center gap-0.5">
             <button
               type="button"
@@ -328,7 +335,7 @@ export const ObsidianEditor = React.forwardRef<ObsidianEditorHandle, ObsidianEdi
                 e.preventDefault();
                 insertAtCursor('- [ ] ');
               }}
-              className="rounded-lg p-1.5 text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
+              className="rounded-lg p-2 text-[var(--muted)] active:bg-[var(--surface-subtle)] active:text-[var(--ink)]"
               title="체크박스 (- [ ])"
             >
               <CheckSquare className="h-4 w-4" />
@@ -339,7 +346,7 @@ export const ObsidianEditor = React.forwardRef<ObsidianEditorHandle, ObsidianEdi
                 e.preventDefault();
                 insertAtCursor('[[');
               }}
-              className="rounded-lg p-1.5 text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
+              className="rounded-lg p-2 text-[var(--muted)] active:bg-[var(--surface-subtle)] active:text-[var(--ink)]"
               title="위키링크 ([[)"
             >
               <Link2 className="h-4 w-4" />
@@ -350,7 +357,7 @@ export const ObsidianEditor = React.forwardRef<ObsidianEditorHandle, ObsidianEdi
                 e.preventDefault();
                 insertAtCursor('**', '**');
               }}
-              className="rounded-lg p-1.5 text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
+              className="rounded-lg p-2 text-[var(--muted)] active:bg-[var(--surface-subtle)] active:text-[var(--ink)]"
               title="굵게 (**)"
             >
               <Bold className="h-4 w-4" />
@@ -361,7 +368,7 @@ export const ObsidianEditor = React.forwardRef<ObsidianEditorHandle, ObsidianEdi
                 e.preventDefault();
                 insertAtCursor('## ');
               }}
-              className="rounded-lg p-1.5 text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
+              className="rounded-lg p-2 text-[var(--muted)] active:bg-[var(--surface-subtle)] active:text-[var(--ink)]"
               title="제목 (##)"
             >
               <Hash className="h-4 w-4" />
@@ -372,7 +379,7 @@ export const ObsidianEditor = React.forwardRef<ObsidianEditorHandle, ObsidianEdi
                 e.preventDefault();
                 insertAtCursor('> ');
               }}
-              className="rounded-lg p-1.5 text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
+              className="rounded-lg p-2 text-[var(--muted)] active:bg-[var(--surface-subtle)] active:text-[var(--ink)]"
               title="인용 (>)"
             >
               <Quote className="h-4 w-4" />
@@ -383,7 +390,7 @@ export const ObsidianEditor = React.forwardRef<ObsidianEditorHandle, ObsidianEdi
                 e.preventDefault();
                 insertAtCursor(`- ${formatTimeHHMM(new Date(), config.timezone)} `);
               }}
-              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 font-mono text-[11px] font-medium text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 font-mono text-[11px] font-medium text-[var(--muted)] active:bg-[var(--surface-subtle)] active:text-[var(--ink)]"
               title="현재 시각 스탬프"
             >
               <Clock className="h-3.5 w-3.5" />
@@ -395,7 +402,7 @@ export const ObsidianEditor = React.forwardRef<ObsidianEditorHandle, ObsidianEdi
                 e.preventDefault();
                 if (viewRef.current) undo(viewRef.current);
               }}
-              className="rounded-lg p-1.5 text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
+              className="rounded-lg p-2 text-[var(--muted)] active:bg-[var(--surface-subtle)] active:text-[var(--ink)]"
               title="실행 취소"
             >
               <Undo2 className="h-4 w-4" />
@@ -406,26 +413,38 @@ export const ObsidianEditor = React.forwardRef<ObsidianEditorHandle, ObsidianEdi
                 e.preventDefault();
                 if (viewRef.current) redo(viewRef.current);
               }}
-              className="rounded-lg p-1.5 text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
+              className="rounded-lg p-2 text-[var(--muted)] active:bg-[var(--surface-subtle)] active:text-[var(--ink)]"
               title="다시 실행"
             >
               <Redo2 className="h-4 w-4" />
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={onSave}
-            disabled={!dirty}
-            className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
-              dirty
-                ? 'bg-[var(--accent)] text-white'
-                : 'bg-[var(--surface-subtle)] text-[var(--muted)]'
-            }`}
-          >
-            <Save className="h-3.5 w-3.5" />
-            {dirty ? '저장' : '저장됨'}
-          </button>
+          <div className="flex shrink-0 items-center gap-1">
+            {keyboardOpen && (
+              <button
+                type="button"
+                onClick={() => viewRef.current?.contentDOM.blur()}
+                className="rounded-lg p-2 text-[var(--muted)] active:bg-[var(--surface-subtle)]"
+                aria-label="키보드 닫기"
+              >
+                <ChevronDown className="h-4 w-4" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onSave}
+              disabled={!dirty}
+              className={`inline-flex shrink-0 items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${
+                dirty
+                  ? 'bg-[var(--accent)] text-white'
+                  : 'bg-[var(--surface-subtle)] text-[var(--muted)]'
+              }`}
+            >
+              <Save className="h-3.5 w-3.5" />
+              {dirty ? '저장' : '저장됨'}
+            </button>
+          </div>
         </div>
       </div>
     );

@@ -64,24 +64,80 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['icon.svg'],
+      includeAssets: ['icon.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png'],
       manifest: {
-        name: 'Vault Pocket — Web Obsidian',
+        id: '/',
+        name: 'Vault Pocket — 모바일 옵시디언',
         short_name: 'Vault Pocket',
         description:
-          'Mobile-first Web Obsidian client for daily logs, travel plans, and offline GitHub vault sync.',
-        theme_color: '#171c26',
-        background_color: '#f7f6f3',
+          '안드로이드 모바일 전용 개인 옵시디언 앱 — Live Preview, Bases, 오프라인 GitHub Vault 동기화',
+        theme_color: '#1e1e1e',
+        background_color: '#1e1e1e',
         display: 'standalone',
+        orientation: 'portrait',
         start_url: '/',
+        scope: '/',
         icons: [
+          {
+            src: 'icon-192.png',
+            sizes: '192x192',
+            type: 'image/png',
+            purpose: 'any',
+          },
+          {
+            src: 'icon-512.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'any',
+          },
+          {
+            src: 'icon-maskable-512.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'maskable',
+          },
           {
             src: 'icon.svg',
             sizes: 'any',
             type: 'image/svg+xml',
-            purpose: 'any maskable',
+            purpose: 'any',
           },
         ],
+        shortcuts: [
+          {
+            name: '오늘 하루기록',
+            short_name: '오늘',
+            url: '/?action=today',
+            icons: [{ src: 'icon-192.png', sizes: '192x192', type: 'image/png' }],
+          },
+          {
+            name: '빠른 메모 추가',
+            short_name: '빠른 기록',
+            url: '/?action=capture',
+            icons: [{ src: 'icon-192.png', sizes: '192x192', type: 'image/png' }],
+          },
+          {
+            name: '영국여행 허브',
+            short_name: '영국여행',
+            url: '/?action=trip',
+            icons: [{ src: 'icon-192.png', sizes: '192x192', type: 'image/png' }],
+          },
+          {
+            name: '노트 검색',
+            short_name: '검색',
+            url: '/?action=search',
+            icons: [{ src: 'icon-192.png', sizes: '192x192', type: 'image/png' }],
+          },
+        ],
+        share_target: {
+          action: '/',
+          method: 'GET',
+          params: {
+            title: 'share_title',
+            text: 'share_text',
+            url: 'share_url',
+          },
+        },
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
