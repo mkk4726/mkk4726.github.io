@@ -320,7 +320,7 @@ const AppShell: React.FC = () => {
                   onClick={() => handleSelectTab('sync')}
                   className="inline-flex items-center gap-1 rounded-full border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--accent)]"
                 >
-                  샘플 · GitHub 연결
+                  샘플 · 시크릿 설정
                 </button>
               ) : (
                 <button

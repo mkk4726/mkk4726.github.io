@@ -2,6 +2,16 @@ import type { TreeEntry, VaultConfig } from '../types';
 import { getMimeTypeFromExt } from './wikilink';
 
 const GITHUB_API = 'https://api.github.com';
+const PROXY_API = '/api/vault';
+
+export interface ServerVaultStatus {
+  configured: boolean;
+  owner: string;
+  repo: string;
+  branch: string;
+  vaultRoot: string;
+  viewerName: string;
+}
 
 export class GitHubError extends Error {
   status: number;
@@ -44,12 +54,49 @@ export function base64ToUtf8(b64: string): string {
   return new TextDecoder('utf-8').decode(base64ToBytes(b64));
 }
 
+export async function fetchServerVaultStatus(): Promise<ServerVaultStatus | null> {
+  try {
+    const res = await fetch(`${PROXY_API}?action=status`, {
+      headers: { Accept: 'application/json' },
+      cache: 'no-store',
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as Partial<ServerVaultStatus>;
+    if (typeof data.configured !== 'boolean') return null;
+    return {
+      configured: data.configured,
+      owner: data.owner ?? 'mkk4726',
+      repo: data.repo ?? 'obsidian-vault',
+      branch: data.branch ?? 'main',
+      vaultRoot: data.vaultRoot ?? 'posts',
+      viewerName: data.viewerName ?? '',
+    };
+  } catch {
+    return null;
+  }
+}
+
 function buildHeaders(pat: string): HeadersInit {
   return {
     Accept: 'application/vnd.github+json',
     Authorization: `Bearer ${pat.trim()}`,
     'X-GitHub-Api-Version': '2022-11-28',
   };
+}
+
+async function parseJsonOrThrow<T>(res: Response): Promise<T> {
+  if (!res.ok) {
+    let msg = `GitHub API 오류 (${res.status})`;
+    try {
+      const body = (await res.json()) as { message?: string; error?: string };
+      if (body.message) msg = body.message;
+      else if (body.error) msg = body.error;
+    } catch {
+      // ignore non-json error body
+    }
+    throw new GitHubError(msg, res.status);
+  }
+  return (await res.json()) as T;
 }
 
 async function ghFetch<T>(url: string, pat: string, init?: RequestInit): Promise<T> {
@@ -60,33 +107,43 @@ async function ghFetch<T>(url: string, pat: string, init?: RequestInit): Promise
       ...(init?.headers ?? {}),
     },
   });
-
-  if (!res.ok) {
-    let msg = `GitHub API 오류 (${res.status})`;
-    try {
-      const body = (await res.json()) as { message?: string };
-      if (body.message) msg = body.message;
-    } catch {
-      // ignore non-json error body
-    }
-    throw new GitHubError(msg, res.status);
-  }
-
-  return (await res.json()) as T;
+  return parseJsonOrThrow<T>(res);
 }
 
-export async function testRepositoryConnection(config: VaultConfig): Promise<{
+async function proxyFetch<T>(query: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${PROXY_API}${query}`, {
+    cache: 'no-store',
+    ...init,
+    headers: {
+      Accept: 'application/json',
+      ...(init?.headers ?? {}),
+    },
+  });
+  return parseJsonOrThrow<T>(res);
+}
+
+export async function testRepositoryConnection(
+  config: VaultConfig,
+  useServerProxy = false,
+): Promise<{
   fullName: string;
   defaultBranch: string;
   private: boolean;
   canPush: boolean;
 }> {
+  if (useServerProxy) {
+    return proxyFetch('?action=repo');
+  }
+
   const data = await ghFetch<{
     full_name: string;
     default_branch: string;
     private: boolean;
     permissions?: { push?: boolean };
-  }>(`${GITHUB_API}/repos/${encodeURIComponent(config.owner)}/${encodeURIComponent(config.repo)}`, config.pat);
+  }>(
+    `${GITHUB_API}/repos/${encodeURIComponent(config.owner)}/${encodeURIComponent(config.repo)}`,
+    config.pat,
+  );
 
   return {
     fullName: data.full_name,
@@ -96,7 +153,15 @@ export async function testRepositoryConnection(config: VaultConfig): Promise<{
   };
 }
 
-export async function fetchBranchTreeSha(config: VaultConfig): Promise<string> {
+export async function fetchBranchTreeSha(
+  config: VaultConfig,
+  useServerProxy = false,
+): Promise<string> {
+  if (useServerProxy) {
+    const data = await proxyFetch<{ treeSha: string }>('?action=branch');
+    return data.treeSha;
+  }
+
   const data = await ghFetch<{
     commit: { commit: { tree: { sha: string } } };
   }>(
@@ -109,14 +174,20 @@ export async function fetchBranchTreeSha(config: VaultConfig): Promise<string> {
 export async function fetchVaultTree(
   config: VaultConfig,
   treeSha: string,
+  useServerProxy = false,
 ): Promise<{ entries: TreeEntry[]; truncated: boolean }> {
-  const data = await ghFetch<{
-    truncated: boolean;
-    tree: Array<{ path: string; type: string; sha: string; size?: number }>;
-  }>(
-    `${GITHUB_API}/repos/${encodeURIComponent(config.owner)}/${encodeURIComponent(config.repo)}/git/trees/${encodeURIComponent(treeSha)}?recursive=1`,
-    config.pat,
-  );
+  const data = useServerProxy
+    ? await proxyFetch<{
+        truncated: boolean;
+        tree: Array<{ path: string; type: string; sha: string; size?: number }>;
+      }>(`?action=tree&sha=${encodeURIComponent(treeSha)}`)
+    : await ghFetch<{
+        truncated: boolean;
+        tree: Array<{ path: string; type: string; sha: string; size?: number }>;
+      }>(
+        `${GITHUB_API}/repos/${encodeURIComponent(config.owner)}/${encodeURIComponent(config.repo)}/git/trees/${encodeURIComponent(treeSha)}?recursive=1`,
+        config.pat,
+      );
 
   const rootPrefix = config.vaultRoot.replace(/^\/+|\/+$/g, '');
   const prefixWithSlash = rootPrefix ? `${rootPrefix}/` : '';
@@ -127,7 +198,6 @@ export async function fetchVaultTree(
     if (prefixWithSlash && !item.path.startsWith(prefixWithSlash)) continue;
 
     const relPath = prefixWithSlash ? item.path.slice(prefixWithSlash.length) : item.path;
-    // Skip hidden .obsidian internals from user explorer
     if (relPath.startsWith('.obsidian/') || relPath.startsWith('.trash/')) continue;
 
     const lastSlash = relPath.lastIndexOf('/');
@@ -152,11 +222,19 @@ export async function fetchVaultTree(
 }
 
 /** Fetches UTF-8 text content via Git Blobs API (supports files > 1MB). */
-export async function fetchBlobText(config: VaultConfig, sha: string): Promise<string> {
-  const data = await ghFetch<{ content: string; encoding: string }>(
-    `${GITHUB_API}/repos/${encodeURIComponent(config.owner)}/${encodeURIComponent(config.repo)}/git/blobs/${encodeURIComponent(sha)}`,
-    config.pat,
-  );
+export async function fetchBlobText(
+  config: VaultConfig,
+  sha: string,
+  useServerProxy = false,
+): Promise<string> {
+  const data = useServerProxy
+    ? await proxyFetch<{ content: string; encoding: string }>(
+        `?action=blob&sha=${encodeURIComponent(sha)}`,
+      )
+    : await ghFetch<{ content: string; encoding: string }>(
+        `${GITHUB_API}/repos/${encodeURIComponent(config.owner)}/${encodeURIComponent(config.repo)}/git/blobs/${encodeURIComponent(sha)}`,
+        config.pat,
+      );
   if (data.encoding === 'base64') {
     return base64ToUtf8(data.content);
   }
@@ -168,11 +246,16 @@ export async function fetchBlobBinary(
   config: VaultConfig,
   sha: string,
   ext: string,
+  useServerProxy = false,
 ): Promise<{ blob: Blob; mimeType: string }> {
-  const data = await ghFetch<{ content: string; encoding: string }>(
-    `${GITHUB_API}/repos/${encodeURIComponent(config.owner)}/${encodeURIComponent(config.repo)}/git/blobs/${encodeURIComponent(sha)}`,
-    config.pat,
-  );
+  const data = useServerProxy
+    ? await proxyFetch<{ content: string; encoding: string }>(
+        `?action=blob&sha=${encodeURIComponent(sha)}`,
+      )
+    : await ghFetch<{ content: string; encoding: string }>(
+        `${GITHUB_API}/repos/${encodeURIComponent(config.owner)}/${encodeURIComponent(config.repo)}/git/blobs/${encodeURIComponent(sha)}`,
+        config.pat,
+      );
   const mimeType = getMimeTypeFromExt(ext);
   const bytes = base64ToBytes(data.content);
   return {
@@ -185,17 +268,21 @@ export async function fetchBlobBinary(
 export async function fetchFileContents(
   config: VaultConfig,
   repoPath: string,
+  useServerProxy = false,
 ): Promise<{ content: string; sha: string } | null> {
   try {
-    const data = await ghFetch<{ content?: string; encoding?: string; sha: string }>(
-      `${GITHUB_API}/repos/${encodeURIComponent(config.owner)}/${encodeURIComponent(config.repo)}/contents/${encodeRepoPath(repoPath)}?ref=${encodeURIComponent(config.branch)}`,
-      config.pat,
-    );
+    const data = useServerProxy
+      ? await proxyFetch<{ content?: string; encoding?: string; sha: string }>(
+          `?action=contents&path=${encodeURIComponent(repoPath)}`,
+        )
+      : await ghFetch<{ content?: string; encoding?: string; sha: string }>(
+          `${GITHUB_API}/repos/${encodeURIComponent(config.owner)}/${encodeURIComponent(config.repo)}/contents/${encodeRepoPath(repoPath)}?ref=${encodeURIComponent(config.branch)}`,
+          config.pat,
+        );
     if (typeof data.content === 'string' && data.encoding === 'base64') {
       return { content: base64ToUtf8(data.content), sha: data.sha };
     }
-    // Fallback for >1MB files
-    const content = await fetchBlobText(config, data.sha);
+    const content = await fetchBlobText(config, data.sha, useServerProxy);
     return { content, sha: data.sha };
   } catch (err) {
     if (err instanceof GitHubError && err.status === 404) {
@@ -211,7 +298,16 @@ export async function putFileContents(
   content: string,
   message: string,
   sha: string | null,
+  useServerProxy = false,
 ): Promise<{ newSha: string }> {
+  if (useServerProxy) {
+    return proxyFetch<{ newSha: string }>('', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: repoPath, content, message, sha }),
+    });
+  }
+
   const payload: Record<string, string> = {
     message,
     content: utf8ToBase64(content),

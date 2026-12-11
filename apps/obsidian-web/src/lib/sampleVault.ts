@@ -26,7 +26,7 @@ export function buildSampleVault(): {
     )
     .replace(
       '## 잡다한 기록들\n\n\n',
-      '## 잡다한 기록들\n\n- 09:30 샘플 모드에서는 모든 편집·체크박스·Quick Log를 자유롭게 체험할 수 있습니다.\n- 14:10 설정 탭에서 Fine-grained GitHub 토큰을 입력하면 실제 `obsidian-vault`와 동기화됩니다.\n\n',
+      '## 잡다한 기록들\n\n- 09:30 샘플 모드에서는 모든 편집·체크박스·Quick Log를 자유롭게 체험할 수 있습니다.\n- 14:10 Cursor 앱 시크릿에 `OBSIDIAN_VAULT_TOKEN`을 등록하면 모든 기기에서 자동 연결됩니다.\n\n',
     );
 
   const files: Record<string, string> = {
@@ -103,7 +103,7 @@ tags: ["영국여행"]
 ---
 
 > [!info] 샘플 데이터 안내
-> 현재 **샘플 모드**로 보고 있습니다. 하단 **동기화** 탭에서 GitHub 토큰을 연결하면 실제 \`obsidian-vault\`의 영국여행 노트가 바로 열립니다.
+> 현재 **샘플 모드**로 보고 있습니다. Cursor 앱 시크릿에 \`OBSIDIAN_VAULT_TOKEN\`을 등록하면 실제 \`obsidian-vault\`의 영국여행 노트가 자동 연결됩니다.
 
 ## 빠른 링크
 

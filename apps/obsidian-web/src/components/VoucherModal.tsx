@@ -2,6 +2,18 @@ import React, { useEffect, useState } from 'react';
 import { Download, ExternalLink, FileText, Loader2, WifiOff, X } from 'lucide-react';
 import { useVault } from '../hooks/useVault';
 
+/**
+ * Only allow opening blob: URLs in a new tab / iframe for non-scripting formats.
+ * SVG (`image/svg+xml`) is intentionally excluded so embedded scripts can never execute in app origin.
+ */
+const SAFE_DIRECT_OPEN_MIMES = new Set([
+  'application/pdf',
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+]);
+
 export const VoucherModal: React.FC = () => {
   const { activeVoucher, closeVoucher, getAsset, cachedAssetPaths, isOnline } = useVault();
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
@@ -12,6 +24,7 @@ export const VoucherModal: React.FC = () => {
   useEffect(() => {
     if (!activeVoucher) {
       setObjectUrl(null);
+      setMimeType('');
       setError(null);
       return;
     }
@@ -52,7 +65,8 @@ export const VoucherModal: React.FC = () => {
 
   if (!activeVoucher) return null;
 
-  const isPdf = activeVoucher.ext === 'pdf' || mimeType === 'application/pdf';
+  const isPdf = activeVoucher.ext === 'pdf' && mimeType === 'application/pdf';
+  const canDirectOpen = Boolean(objectUrl && SAFE_DIRECT_OPEN_MIMES.has(mimeType));
   const isCached = cachedAssetPaths.has(activeVoucher.path);
   const filename = activeVoucher.path.split('/').pop() ?? activeVoucher.basename;
 
@@ -77,7 +91,7 @@ export const VoucherModal: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-1.5">
-          {objectUrl && (
+          {canDirectOpen && objectUrl && (
             <>
               <a
                 href={objectUrl}
@@ -91,6 +105,7 @@ export const VoucherModal: React.FC = () => {
               <a
                 href={objectUrl}
                 download={filename}
+                rel="noopener noreferrer"
                 className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-white/20"
               >
                 <Download className="h-3.5 w-3.5" />

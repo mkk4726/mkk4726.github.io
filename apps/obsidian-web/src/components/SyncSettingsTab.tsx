@@ -2,9 +2,12 @@ import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Cloud,
   CloudOff,
   Download,
+  ExternalLink,
   Eye,
   EyeOff,
   FolderCog,
@@ -18,9 +21,14 @@ import type { ThemeMode, TimezoneMode } from '../types';
 import { testRepositoryConnection } from '../lib/github';
 import { useVault } from '../hooks/useVault';
 
+const APP_SECRETS_URL = 'https://cursor.com/dashboard/apps/security/secrets';
+
 export const SyncSettingsTab: React.FC = () => {
   const {
     config,
+    authSource,
+    serverConfigured,
+    viewerName,
     isConnected,
     isOnline,
     isSyncing,
@@ -29,7 +37,8 @@ export const SyncSettingsTab: React.FC = () => {
     offlinePack,
     treeEntries,
     updateConfig,
-    disconnectVault,
+    disconnectPat,
+    refreshServerStatus,
     syncNow,
     startOfflinePack,
     setActiveConflict,
@@ -44,7 +53,9 @@ export const SyncSettingsTab: React.FC = () => {
   const [vaultRoot, setVaultRoot] = useState(config.vaultRoot);
   const [pat, setPat] = useState(config.pat);
   const [showPat, setShowPat] = useState(false);
+  const [showManualPat, setShowManualPat] = useState(authSource === 'pat');
   const [testing, setTesting] = useState(false);
+  const [checkingServer, setCheckingServer] = useState(false);
   const [includeVouchers, setIncludeVouchers] = useState(true);
   const [showAdvancedPaths, setShowAdvancedPaths] = useState(false);
   const [cacheStats, setCacheStats] = useState({ notes: 0, assets: 0, assetBytes: 0 });
@@ -61,7 +72,22 @@ export const SyncSettingsTab: React.FC = () => {
     void getCacheStats().then(setCacheStats);
   }, [getCacheStats, noteRevision, offlinePack.active, isConnected]);
 
-  const handleConnect = async (e: React.FormEvent) => {
+  const handleCheckServerSecret = async () => {
+    setCheckingServer(true);
+    try {
+      const ok = await refreshServerStatus();
+      if (ok) {
+        pushToast('Cursor App Secret 연결 확인! Vault를 동기화합니다.', 'success');
+        await syncNow(true);
+      } else {
+        pushToast('아직 OBSIDIAN_VAULT_TOKEN 시크릿이 등록되지 않았습니다.', 'warning');
+      }
+    } finally {
+      setCheckingServer(false);
+    }
+  };
+
+  const handleManualConnect = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanedPat = pat.trim();
     if (!cleanedPat) {
@@ -80,7 +106,7 @@ export const SyncSettingsTab: React.FC = () => {
 
     setTesting(true);
     try {
-      const info = await testRepositoryConnection(candidate);
+      const info = await testRepositoryConnection(candidate, false);
       await updateConfig(candidate);
       pushToast(`연결 성공: ${info.fullName} (${info.private ? '비공개' : '공개'})`, 'success');
       await syncNow(true);
@@ -96,24 +122,31 @@ export const SyncSettingsTab: React.FC = () => {
 
   return (
     <div className="space-y-4 pb-8">
-      {/* Connection Card */}
+      {/* Primary Connection Card: Cursor Sign-in + App Secret */}
       <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <KeyRound className="h-4 w-4 text-[var(--accent)]" />
-            <h2 className="text-base font-bold text-[var(--ink)]">GitHub Vault 연결</h2>
+            <ShieldCheck className="h-4 w-4 text-[var(--accent)]" />
+            <h2 className="text-base font-bold text-[var(--ink)]">Cursor 로그인 자동 연결</h2>
           </div>
           <span
             className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${
-              isConnected
+              authSource === 'server'
                 ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
-                : 'bg-amber-500/12 text-amber-700 dark:text-amber-300'
+                : authSource === 'pat'
+                  ? 'bg-blue-500/12 text-blue-700 dark:text-blue-300'
+                  : 'bg-amber-500/12 text-amber-700 dark:text-amber-300'
             }`}
           >
-            {isConnected ? (
+            {authSource === 'server' ? (
               <>
                 <CheckCircle2 className="h-3.5 w-3.5" />
-                연결됨 ({config.owner}/{config.repo})
+                자동 연결됨 ({config.owner}/{config.repo})
+              </>
+            ) : authSource === 'pat' ? (
+              <>
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                브라우저 PAT 연결됨
               </>
             ) : (
               <>
@@ -124,107 +157,176 @@ export const SyncSettingsTab: React.FC = () => {
           </span>
         </div>
 
-        <p className="mt-2 flex items-start gap-1.5 rounded-xl bg-[var(--surface-subtle)] p-3 text-xs leading-relaxed text-[var(--muted)]">
-          <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[var(--success)]" />
-          <span>
-            토큰은 이 브라우저의 로컬 저장소(IndexedDB)에만 저장되며, 오직{' '}
-            <code className="font-mono text-[var(--ink)]">api.github.com</code>과 직접 통신합니다.
-            GitHub Fine-grained PAT에서 <strong className="text-[var(--ink)]">obsidian-vault 1개 레포</strong>의{' '}
-            <strong className="text-[var(--ink)]">Contents (Read and write)</strong> 권한만 부여해 발급하세요.
-          </span>
-        </p>
-
-        <form onSubmit={(e) => void handleConnect(e)} className="mt-3 space-y-3">
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-            <label className="block text-xs">
-              <span className="font-medium text-[var(--muted)]">Owner</span>
-              <input
-                type="text"
-                value={owner}
-                onChange={(e) => setOwner(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-2 font-mono text-xs text-[var(--ink)]"
-              />
-            </label>
-            <label className="block text-xs">
-              <span className="font-medium text-[var(--muted)]">Repo</span>
-              <input
-                type="text"
-                value={repo}
-                onChange={(e) => setRepo(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-2 font-mono text-xs text-[var(--ink)]"
-              />
-            </label>
-            <label className="block text-xs">
-              <span className="font-medium text-[var(--muted)]">Branch</span>
-              <input
-                type="text"
-                value={branch}
-                onChange={(e) => setBranch(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-2 font-mono text-xs text-[var(--ink)]"
-              />
-            </label>
-            <label className="block text-xs">
-              <span className="font-medium text-[var(--muted)]">Vault 루트</span>
-              <input
-                type="text"
-                value={vaultRoot}
-                onChange={(e) => setVaultRoot(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-2 font-mono text-xs text-[var(--ink)]"
-              />
-            </label>
+        {serverConfigured ? (
+          <div className="mt-3 rounded-xl bg-emerald-500/8 p-3 text-xs leading-relaxed text-[var(--ink)]">
+            <p>
+              <strong>{viewerName ? `${viewerName}님` : 'Cursor 계정'}</strong>으로 로그인되어{' '}
+              <code className="font-mono">
+                {config.owner}/{config.repo}
+              </code>{' '}
+              ({config.branch} / <code className="font-mono">{config.vaultRoot}/</code>)에 서버
+              프록시로 안전하게 연결되어 있습니다.
+            </p>
+            <p className="mt-1 text-[var(--muted)]">
+              GitHub 토큰은 브라우저로 내려가지 않으며, 폰·노트북 어디서나 Cursor 로그인만으로 바로
+              사용할 수 있습니다.
+            </p>
           </div>
-
-          <label className="block text-xs">
-            <span className="font-medium text-[var(--muted)]">Fine-grained Personal Access Token</span>
-            <div className="relative mt-1">
-              <input
-                type={showPat ? 'text' : 'password'}
-                value={pat}
-                onChange={(e) => setPat(e.target.value)}
-                placeholder="github_pat_..."
-                autoComplete="off"
-                className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] py-2 pl-3 pr-10 font-mono text-xs text-[var(--ink)] focus:border-[var(--accent)] focus:outline-none"
-              />
+        ) : (
+          <div className="mt-3 space-y-2.5 rounded-xl bg-[var(--surface-subtle)] p-3 text-xs leading-relaxed text-[var(--muted)]">
+            <p>
+              <strong className="text-[var(--ink)]">OBSIDIAN_VAULT_TOKEN</strong> 시크릿을 Cursor
+              앱 시크릿에 한 번만 등록하면, 이후에는 모든 기기에서 토큰 입력 없이 Cursor 로그인만으로{' '}
+              <code className="font-mono text-[var(--ink)]">mkk4726/obsidian-vault</code>가 자동
+              연결됩니다.
+            </p>
+            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+              <a
+                href={APP_SECRETS_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-3.5 py-2 text-xs font-semibold text-white hover:opacity-95"
+              >
+                Apps &gt; App Secrets 열기
+                <ExternalLink className="h-3.5 w-3.5" />
+              </a>
               <button
                 type="button"
-                onClick={() => setShowPat((v) => !v)}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--muted)] hover:text-[var(--ink)]"
-                aria-label="토큰 표시 전환"
+                disabled={checkingServer || !isOnline}
+                onClick={() => void handleCheckServerSecret()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-xs font-medium text-[var(--ink)] hover:border-[var(--accent)] disabled:opacity-40"
               >
-                {showPat ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                {checkingServer ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <RefreshCw className="h-3.5 w-3.5" />
+                )}
+                연결 상태 다시 확인
               </button>
             </div>
-          </label>
+          </div>
+        )}
 
-          <div className="flex flex-wrap items-center gap-2">
+        {/* Optional Collapsible Manual Browser PAT Fallback */}
+        {!serverConfigured && (
+          <div className="mt-3 border-t border-[var(--border)] pt-3">
             <button
-              type="submit"
-              disabled={testing}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-50"
+              type="button"
+              onClick={() => setShowManualPat((v) => !v)}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--muted)] hover:text-[var(--ink)]"
             >
-              {testing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Cloud className="h-3.5 w-3.5" />}
-              연결 테스트 & 동기화
+              {showManualPat ? (
+                <ChevronDown className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronRight className="h-3.5 w-3.5" />
+              )}
+              <KeyRound className="h-3.5 w-3.5" />
+              대안: 이 브라우저에 직접 GitHub PAT 입력하기
             </button>
 
-            {isConnected && (
-              <button
-                type="button"
-                onClick={() => void disconnectVault()}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-red-500/30 bg-red-500/8 px-3 py-2 text-xs font-medium text-red-600 hover:bg-red-500/15 dark:text-red-400"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                연결 해제
-              </button>
+            {showManualPat && (
+              <form onSubmit={(e) => void handleManualConnect(e)} className="mt-3 space-y-3">
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                  <label className="block text-xs">
+                    <span className="font-medium text-[var(--muted)]">Owner</span>
+                    <input
+                      type="text"
+                      value={owner}
+                      onChange={(e) => setOwner(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-2 font-mono text-xs text-[var(--ink)]"
+                    />
+                  </label>
+                  <label className="block text-xs">
+                    <span className="font-medium text-[var(--muted)]">Repo</span>
+                    <input
+                      type="text"
+                      value={repo}
+                      onChange={(e) => setRepo(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-2 font-mono text-xs text-[var(--ink)]"
+                    />
+                  </label>
+                  <label className="block text-xs">
+                    <span className="font-medium text-[var(--muted)]">Branch</span>
+                    <input
+                      type="text"
+                      value={branch}
+                      onChange={(e) => setBranch(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-2 font-mono text-xs text-[var(--ink)]"
+                    />
+                  </label>
+                  <label className="block text-xs">
+                    <span className="font-medium text-[var(--muted)]">Vault 루트</span>
+                    <input
+                      type="text"
+                      value={vaultRoot}
+                      onChange={(e) => setVaultRoot(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-2.5 py-2 font-mono text-xs text-[var(--ink)]"
+                    />
+                  </label>
+                </div>
+
+                <label className="block text-xs">
+                  <span className="font-medium text-[var(--muted)]">
+                    Fine-grained Personal Access Token (로컬 브라우저 전용)
+                  </span>
+                  <div className="relative mt-1">
+                    <input
+                      type={showPat ? 'text' : 'password'}
+                      value={pat}
+                      onChange={(e) => setPat(e.target.value)}
+                      placeholder="github_pat_..."
+                      autoComplete="off"
+                      className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] py-2 pl-3 pr-10 font-mono text-xs text-[var(--ink)] focus:border-[var(--accent)] focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPat((v) => !v)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--muted)] hover:text-[var(--ink)]"
+                      aria-label="토큰 표시 전환"
+                    >
+                      {showPat ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </label>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="submit"
+                    disabled={testing}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-50"
+                  >
+                    {testing ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Cloud className="h-3.5 w-3.5" />
+                    )}
+                    PAT 연결 테스트 & 동기화
+                  </button>
+
+                  {config.pat.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => void disconnectPat()}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-red-500/30 bg-red-500/8 px-3 py-2 text-xs font-medium text-red-600 hover:bg-red-500/15 dark:text-red-400"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      저장된 PAT 삭제
+                    </button>
+                  )}
+                </div>
+              </form>
             )}
           </div>
-        </form>
+        )}
       </section>
 
       {/* Offline Pack Card */}
       <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
         <div className="flex items-center justify-between gap-2">
           <div>
-            <h2 className="text-base font-bold text-[var(--ink)]">오프라인 팩 (런던 지하철 · 비행기 모드)</h2>
+            <h2 className="text-base font-bold text-[var(--ink)]">
+              오프라인 팩 (런던 지하철 · 비행기 모드)
+            </h2>
             <p className="mt-0.5 text-xs text-[var(--muted)]">
               영국여행 전체 노트 + 최근 30일 하루기록 + 이번 달 할 일을 IndexedDB에 미리 저장합니다.
             </p>
@@ -360,7 +462,7 @@ export const SyncSettingsTab: React.FC = () => {
                     충돌 해결
                   </button>
                 ) : (
-                  <span className="shrink-0 rounded-full bg-[var(--surface)] px-2 py-0.5 font-mono text-[10px] text-[var(--muted)] border border-[var(--border)]">
+                  <span className="shrink-0 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 font-mono text-[10px] text-[var(--muted)]">
                     {op.status}
                   </span>
                 )}
@@ -371,7 +473,7 @@ export const SyncSettingsTab: React.FC = () => {
       </section>
 
       {/* Preferences */}
-      <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 space-y-3">
+      <section className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
         <h2 className="text-base font-bold text-[var(--ink)]">화면 · 타임존 설정</h2>
 
         <div className="grid gap-3 sm:grid-cols-2">
