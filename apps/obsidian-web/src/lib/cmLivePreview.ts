@@ -555,8 +555,25 @@ export function createLivePreviewExtension(callbacks: LivePreviewCallbacks): Ext
       return buildBaseEmbedDecorations(state, callbacks);
     },
     update(prev, tr) {
-      if (tr.docChanged || tr.selection) {
-        return buildBaseEmbedDecorations(tr.state, callbacks);
+      const state = tr.state;
+      if (tr.docChanged) {
+        return buildBaseEmbedDecorations(state, callbacks);
+      }
+      if (tr.selection) {
+        // Only rebuild block widgets when old or new selection touches a `.base` embed line
+        const touchesBase = (s: EditorState) => {
+          for (const range of s.selection.ranges) {
+            const startLine = s.doc.lineAt(range.from).number;
+            const endLine = s.doc.lineAt(range.to).number;
+            for (let ln = startLine; ln <= endLine; ln++) {
+              if (STANDALONE_BASE_EMBED_RE.test(s.doc.line(ln).text)) return true;
+            }
+          }
+          return false;
+        };
+        if (touchesBase(tr.startState) || touchesBase(state)) {
+          return buildBaseEmbedDecorations(state, callbacks);
+        }
       }
       return prev;
     },

@@ -15,7 +15,6 @@ import {
   removeFrontmatterProperty,
   setFrontmatterProperty,
 } from '../lib/frontmatter';
-import { countWordsAndChars } from '../lib/obsidianMeta';
 import { formatDateISO, getKoreanWeekday, shiftDateISO } from '../lib/dates';
 import { resolveVaultTarget } from '../lib/wikilink';
 import { PropertiesEditor } from './PropertiesEditor';
@@ -51,7 +50,6 @@ export const ObsidianPane: React.FC<ObsidianPaneProps> = ({
     setTabViewMode,
     setActiveConflict,
     setActiveNoteSnapshot,
-    setActiveStats,
     scrollToLineRequest,
     insertTextRequest,
     pushToast,
@@ -65,18 +63,42 @@ export const ObsidianPane: React.FC<ObsidianPaneProps> = ({
   const editorRef = useRef<ObsidianEditorHandle | null>(null);
   const draftRef = useRef(draft);
   const loadedContentRef = useRef('');
-  const loadedPathRef = useRef(tab.path);
+  const loadedPathRef = useRef<string | null>(null);
   const autoSaveTimerRef = useRef<number | null>(null);
+  const snapshotTimerRef = useRef<number | null>(null);
+  const lastScrollSeqRef = useRef<number>(0);
+  const lastInsertSeqRef = useRef<number>(0);
 
   draftRef.current = draft;
 
   const isBaseFile = tab.path.toLowerCase().endsWith('.base');
   const dirty = note !== null && draft !== loadedContentRef.current;
 
-  const parsed = useMemo(() => parseFrontmatter(draft), [draft]);
+  // Extract raw YAML frontmatter slice first so typing in the body never invalidates frontmatter/contextNote!
+  const rawFrontmatterSlice = useMemo(() => {
+    const m = draft.match(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/);
+    return m ? m[0] : '';
+  }, [draft]);
+
+  const parsedFrontmatter = useMemo(
+    () => parseFrontmatter(rawFrontmatterSlice),
+    [rawFrontmatterSlice],
+  );
+
+  const parsed = useMemo(
+    () => ({
+      frontmatter: parsedFrontmatter.frontmatter,
+      rawFrontmatter: rawFrontmatterSlice,
+      body: draft.slice(rawFrontmatterSlice.length),
+      hasFrontmatter: parsedFrontmatter.hasFrontmatter,
+      bodyStartLine: parsedFrontmatter.bodyStartLine,
+    }),
+    [parsedFrontmatter, rawFrontmatterSlice, draft],
+  );
+
   const contextNote = useMemo(
-    () => ({ path: tab.path, frontmatter: parsed.frontmatter }),
-    [tab.path, parsed.frontmatter],
+    () => ({ path: tab.path, frontmatter: parsedFrontmatter.frontmatter }),
+    [tab.path, parsedFrontmatter.frontmatter],
   );
 
   // Detect if this path is a Daily Note (`하루기록 YYYY-MM-DD.md`)
@@ -107,22 +129,38 @@ export const ObsidianPane: React.FC<ObsidianPaneProps> = ({
     if (prevPath && prevPath !== tab.path && draftRef.current !== loadedContentRef.current) {
       void flushDirtyIfNeeded(prevPath, draftRef.current);
     }
-    loadedPathRef.current = tab.path;
   }, [tab.path, flushDirtyIfNeeded]);
 
-  // Load note whenever path or remote revision changes
+  // Load note on path switch (with spinner) or silently reconcile on background noteRevision (NO spinner, NO scroll jump!)
   useEffect(() => {
     let active = true;
-    setLoading(true);
+    const isPathSwitch = loadedPathRef.current !== tab.path;
+    if (isPathSwitch) {
+      setLoading(true);
+    }
     (async () => {
       const loaded = await getNote(tab.path);
       if (!active) return;
-      setNote(loaded);
-      const nextContent = loaded?.content ?? '';
-      if (loadedPathRef.current === tab.path && draftRef.current !== loadedContentRef.current) {
-        setLoading(false);
+
+      if (!isPathSwitch) {
+        // Background sync/revision tick for the SAME open note:
+        // Never unmount editor or lose scroll/focus; skip entirely if content is unchanged or user has unsaved edits.
+        const nextContent = loaded?.content ?? '';
+        if (
+          nextContent === loadedContentRef.current ||
+          draftRef.current !== loadedContentRef.current
+        ) {
+          return;
+        }
+        setNote(loaded);
+        loadedContentRef.current = nextContent;
+        setDraft(nextContent);
         return;
       }
+
+      loadedPathRef.current = tab.path;
+      setNote(loaded);
+      const nextContent = loaded?.content ?? '';
       loadedContentRef.current = nextContent;
       setDraft(nextContent);
       setLoading(false);
@@ -132,12 +170,20 @@ export const ObsidianPane: React.FC<ObsidianPaneProps> = ({
     };
   }, [tab.path, noteRevision, getNote]);
 
-  // Publish live snapshot & stats for Right Drawer
+  // Publish debounced snapshot for Right Drawer Outline/Links (never re-renders root context on every keystroke)
   useEffect(() => {
-    setActiveNoteSnapshot(tab.path, draft);
-    const { words, chars } = countWordsAndChars(draft);
-    setActiveStats({ words, chars });
-  }, [tab.path, draft, setActiveNoteSnapshot, setActiveStats]);
+    if (snapshotTimerRef.current) {
+      window.clearTimeout(snapshotTimerRef.current);
+    }
+    snapshotTimerRef.current = window.setTimeout(() => {
+      setActiveNoteSnapshot(tab.path, draft);
+    }, 400);
+    return () => {
+      if (snapshotTimerRef.current) {
+        window.clearTimeout(snapshotTimerRef.current);
+      }
+    };
+  }, [tab.path, draft, setActiveNoteSnapshot]);
 
   // Debounced auto-save
   const scheduleAutoSave = useCallback(
@@ -163,14 +209,17 @@ export const ObsidianPane: React.FC<ObsidianPaneProps> = ({
     };
   }, []);
 
-  // Handle Outline jump requests
+  // Handle Outline jump requests (strictly once per seq so typing never re-triggers scroll)
   useEffect(() => {
     if (!scrollToLineRequest || scrollToLineRequest.tabId !== tab.id) return;
+    if (scrollToLineRequest.seq <= lastScrollSeqRef.current) return;
+    lastScrollSeqRef.current = scrollToLineRequest.seq;
+
     if (tab.viewMode === 'read') {
       const container = document.getElementById(`pane-scroll-${tab.id}`);
       const headings = container?.querySelectorAll('h1, h2, h3, h4, h5, h6');
       if (headings && headings.length > 0) {
-        const lines = draft.split(/\r?\n/);
+        const lines = draftRef.current.split(/\r?\n/);
         const targetLineText = (lines[scrollToLineRequest.line - 1] ?? '')
           .replace(/^#+\s+/, '')
           .trim();
@@ -183,26 +232,29 @@ export const ObsidianPane: React.FC<ObsidianPaneProps> = ({
       }
     } else {
       const fmLines =
-        tab.viewMode === 'live' && parsed.rawFrontmatter
-          ? parsed.rawFrontmatter.split(/\r?\n/).length - 1
+        tab.viewMode === 'live' && rawFrontmatterSlice
+          ? rawFrontmatterSlice.split(/\r?\n/).length - 1
           : 0;
       const editorLine = Math.max(1, scrollToLineRequest.line - fmLines);
       editorRef.current?.scrollToLine(editorLine);
     }
-  }, [scrollToLineRequest, tab.id, tab.viewMode, draft, parsed.rawFrontmatter]);
+  }, [scrollToLineRequest, tab.id, tab.viewMode, rawFrontmatterSlice]);
 
-  // Handle Template / Text insertion requests
+  // Handle Template / Text insertion requests (strictly once per seq)
   useEffect(() => {
     if (!insertTextRequest || insertTextRequest.tabId !== tab.id) return;
+    if (insertTextRequest.seq <= lastInsertSeqRef.current) return;
+    lastInsertSeqRef.current = insertTextRequest.seq;
+
     if (tab.viewMode === 'read') {
-      const appended = `${draft.replace(/\s*$/, '')}\n\n${insertTextRequest.text}\n`;
+      const appended = `${draftRef.current.replace(/\s*$/, '')}\n\n${insertTextRequest.text}\n`;
       setDraft(appended);
       scheduleAutoSave(appended);
       setTabViewMode(tab.id, 'live');
     } else {
       editorRef.current?.insertText(insertTextRequest.text);
     }
-  }, [insertTextRequest, tab.id]);
+  }, [insertTextRequest, tab.id, tab.viewMode, scheduleAutoSave, setTabViewMode]);
 
   const handleSaveNow = useCallback(async () => {
     if (autoSaveTimerRef.current) {
@@ -494,7 +546,6 @@ export const ObsidianPane: React.FC<ObsidianPaneProps> = ({
                 }
                 onSave={handleSaveNow}
                 onWikilinkClick={handleWikilinkClick}
-                onCursorChange={(pos) => setActiveStats(pos)}
                 dirty={dirty}
                 treeEntries={treeEntries}
               />

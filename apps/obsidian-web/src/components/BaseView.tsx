@@ -89,8 +89,10 @@ export const BaseView: React.FC<BaseViewProps> = ({
   const [selectedViewName, setSelectedViewName] = useState<string>(initialViewName ?? '');
   const [rows, setRows] = useState<EvaluatedBaseRow[]>([]);
   const [focusTasks, setFocusTasks] = useState<TaskNoteItem[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
+  const loadedBaseKeyRef = React.useRef<string>('');
   const [draggedPath, setDraggedPath] = useState<string | null>(null);
   const [boardFilterCol, setBoardFilterCol] = useState<string>('ALL');
   const [boardLayout, setBoardLayout] = useState<'list' | 'kanban'>('list');
@@ -102,13 +104,14 @@ export const BaseView: React.FC<BaseViewProps> = ({
   // Load & parse `.base` file YAML
   useEffect(() => {
     let active = true;
-    setLoading(true);
+    const isNewBase = loadedBaseKeyRef.current !== actualBasePath;
+    if (isNewBase) setInitialLoading(true);
     getNote(actualBasePath)
       .then((note) => {
         if (!active) return;
         if (!note) {
           setParsedBase(null);
-          setLoading(false);
+          setInitialLoading(false);
           return;
         }
         const parsed = parseBaseYaml(note.content);
@@ -122,7 +125,7 @@ export const BaseView: React.FC<BaseViewProps> = ({
       .catch(() => {
         if (active) {
           setParsedBase(null);
-          setLoading(false);
+          setInitialLoading(false);
         }
       });
     return () => {
@@ -140,11 +143,14 @@ export const BaseView: React.FC<BaseViewProps> = ({
     [contextNote],
   );
 
-  // Load candidate notes and run query
+  // Load candidate notes and run query — keep existing rows mounted on background refresh so scroll NEVER jumps!
   useEffect(() => {
     if (!parsedBase || !activeView) return;
     let active = true;
-    setLoading(true);
+    const queryKey = `${actualBasePath}#${activeView.name}`;
+    const isFirstForView = loadedBaseKeyRef.current !== queryKey;
+    if (isFirstForView) setInitialLoading(true);
+    else setIsRefreshing(true);
 
     (async () => {
       const candidatePaths = selectCandidatePaths(
@@ -168,14 +174,17 @@ export const BaseView: React.FC<BaseViewProps> = ({
         setFocusTasks([]);
       }
 
+      loadedBaseKeyRef.current = queryKey;
       setRows(evaluated);
-      setLoading(false);
+      setInitialLoading(false);
+      setIsRefreshing(false);
     })();
 
     return () => {
       active = false;
     };
   }, [
+    actualBasePath,
     parsedBase,
     activeView,
     treeEntries,
@@ -983,7 +992,7 @@ export const BaseView: React.FC<BaseViewProps> = ({
             </select>
           )}
 
-          {!loading && (
+          {!initialLoading && (
             <span className="font-mono text-[10px] text-[var(--muted)]">
               {rows.length}건
             </span>
@@ -997,7 +1006,7 @@ export const BaseView: React.FC<BaseViewProps> = ({
             className="rounded-md p-1 text-[var(--muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--ink)]"
             title="Base 다시 계산"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`h-3.5 w-3.5 ${initialLoading || isRefreshing ? 'animate-spin' : ''}`} />
           </button>
           {embedded && (
             <button
@@ -1014,7 +1023,7 @@ export const BaseView: React.FC<BaseViewProps> = ({
 
       {/* Body */}
       <div className="p-2.5">
-        {loading ? (
+        {initialLoading ? (
           <div className="flex items-center justify-center gap-2 py-6 text-xs text-[var(--muted)]">
             <Loader2 className="h-4 w-4 animate-spin text-[var(--accent)]" />
             <span>{baseTitle} 뷰 계산 중...</span>
