@@ -166,14 +166,22 @@ export const ObsidianEditor = React.forwardRef<ObsidianEditorHandle, ObsidianEdi
           color: 'var(--ink)',
           fontSize: '16px',
           lineHeight: '1.75',
-          minHeight: '55vh',
+          minHeight: '320px',
+          width: '100%',
+          maxWidth: '100%',
         },
         '.cm-scroller': {
           fontFamily: '"Noto Sans KR", "Apple SD Gothic Neo", system-ui, sans-serif',
+          overflowX: 'hidden',
+          width: '100%',
+          maxWidth: '100%',
         },
         '.cm-content': {
           padding: '4px 0 120px',
           caretColor: 'var(--accent)',
+          width: '100%',
+          maxWidth: '100%',
+          minWidth: '0',
         },
         '.cm-line': {
           padding: '1px 2px',
@@ -317,8 +325,8 @@ export const ObsidianEditor = React.forwardRef<ObsidianEditorHandle, ObsidianEdi
     };
 
     return (
-      <div className="flex flex-col">
-        <div ref={containerRef} className="obsidian-cm-host" />
+      <div className="flex min-w-0 max-w-full flex-col">
+        <div ref={containerRef} className="obsidian-cm-host min-w-0 max-w-full" />
 
         {/* Live React Portals for inline `![[...base#View]]` blocks inside CodeMirror */}
         {Array.from(basePortals.values()).map((slot) =>

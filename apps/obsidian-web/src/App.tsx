@@ -22,6 +22,7 @@ import {
 import type { LeftSidebarTab, RightSidebarTab, ViewMode } from './types';
 import { VaultProvider, useVault } from './hooks/useVault';
 import { useAndroidPwa } from './hooks/useAndroidPwa';
+import { useAndroidBackButton } from './hooks/useAndroidBackButton';
 import { LeftSidebar } from './components/LeftSidebar';
 import { RightSidebar } from './components/RightSidebar';
 import { ObsidianPane } from './components/ObsidianPane';
@@ -48,11 +49,15 @@ const MobileObsidianShell: React.FC = () => {
     conflicts,
     tabs,
     activeTab,
+    activeVoucher,
+    activeConflict,
     toasts,
     openTab,
     openDailyNote,
     activateTab,
     closeTab,
+    closeVoucher,
+    setActiveConflict,
     setTabViewMode,
     tabGoBack,
     tabGoForward,
@@ -81,6 +86,69 @@ const MobileObsidianShell: React.FC = () => {
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [dismissInstallBanner, setDismissInstallBanner] = useState(false);
+
+  // Intercept Android hardware/gesture Back button so it navigates inside the app instead of closing immediately
+  const overlayCount =
+    (activeVoucher ? 1 : 0) +
+    (activeConflict ? 1 : 0) +
+    (templatesOpen ? 1 : 0) +
+    (paletteMode !== null ? 1 : 0) +
+    (captureOpen ? 1 : 0) +
+    (settingsOpen ? 1 : 0) +
+    (tabsSheetOpen ? 1 : 0) +
+    (leftDrawerOpen ? 1 : 0) +
+    (rightDrawerOpen ? 1 : 0);
+
+  useAndroidBackButton({
+    overlayCount,
+    noteHistoryDepth: activeTab?.historyIndex ?? 0,
+    onBackAction: () => {
+      if (activeVoucher) {
+        closeVoucher();
+        return true;
+      }
+      if (activeConflict) {
+        setActiveConflict(null);
+        return true;
+      }
+      if (templatesOpen) {
+        setTemplatesOpen(false);
+        return true;
+      }
+      if (paletteMode !== null) {
+        setPaletteMode(null);
+        return true;
+      }
+      if (captureOpen) {
+        setCaptureOpen(false);
+        return true;
+      }
+      if (settingsOpen) {
+        setSettingsOpen(false);
+        return true;
+      }
+      if (tabsSheetOpen) {
+        setTabsSheetOpen(false);
+        return true;
+      }
+      if (leftDrawerOpen) {
+        setLeftDrawerOpen(false);
+        return true;
+      }
+      if (rightDrawerOpen) {
+        setRightDrawerOpen(false);
+        return true;
+      }
+      if (activeTab && activeTab.historyIndex > 0) {
+        tabGoBack(activeTab.id);
+        return true;
+      }
+      return false;
+    },
+    onExitPrompt: () => {
+      pushToast('한 번 더 뒤로가기하면 앱이 종료됩니다.', 'info');
+    },
+  });
 
   // Edge swipe gesture state (Android native feel: swipe from left/right edge for drawers)
   const touchStartRef = useRef<{ x: number; y: number; time: number } | null>(null);

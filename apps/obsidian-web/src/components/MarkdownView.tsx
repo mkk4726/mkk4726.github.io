@@ -368,7 +368,11 @@ export const MarkdownView: React.FC<MarkdownViewProps> = ({
       case 'table': {
         const [headerRow, ...bodyRows] = node.children;
         return (
-          <div key={key} className="my-3 overflow-x-auto rounded-lg border border-[var(--border)]">
+          <div
+            key={key}
+            onTouchStart={(e) => e.stopPropagation()}
+            className="my-3 w-full max-w-full overflow-x-auto overscroll-x-contain rounded-lg border border-[var(--border)]"
+          >
             <table className="w-full border-collapse text-sm">
               {headerRow && (
                 <thead className="bg-[var(--surface-subtle)]">

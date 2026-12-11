@@ -66,13 +66,13 @@ export function useAndroidPwa() {
     if (shareTitle || shareText || shareUrl) {
       const parts = [shareTitle, shareText, shareUrl].filter(Boolean);
       setLaunchIntent({ action: 'share', sharedText: parts.join(' — ') });
-      window.history.replaceState({}, '', window.location.pathname);
+      window.history.replaceState(window.history.state, '', window.location.pathname);
       return;
     }
 
     if (action === 'today' || action === 'capture' || action === 'trip' || action === 'search') {
       setLaunchIntent({ action });
-      window.history.replaceState({}, '', window.location.pathname);
+      window.history.replaceState(window.history.state, '', window.location.pathname);
     }
   }, []);
 

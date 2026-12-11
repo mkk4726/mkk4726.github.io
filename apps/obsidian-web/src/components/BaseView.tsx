@@ -376,10 +376,13 @@ export const BaseView: React.FC<BaseViewProps> = ({
         boardFilterCol === 'ALL' ? columns : columns.filter((c) => c === boardFilterCol);
 
       return (
-        <div className="space-y-2.5">
+        <div className="min-w-0 max-w-full space-y-2.5">
           {/* Status filter chips + compact layout switcher */}
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex flex-1 items-center gap-1 overflow-x-auto pb-0.5">
+          <div className="flex min-w-0 max-w-full items-center justify-between gap-2">
+            <div
+              onTouchStart={(e) => e.stopPropagation()}
+              className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overscroll-x-contain pb-0.5"
+            >
               <button
                 type="button"
                 onClick={() => setBoardFilterCol('ALL')}
@@ -510,12 +513,13 @@ export const BaseView: React.FC<BaseViewProps> = ({
     }
 
     return (
-      <div className="space-y-3 overflow-x-auto pb-1">
-        <div className="flex justify-end">
+      <div className="w-full min-w-0 max-w-full space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] text-[var(--muted)]">좌우로 스와이프해 컬럼을 확인하세요</span>
           <button
             type="button"
             onClick={() => setBoardLayout('list')}
-            className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-[10px] font-medium text-[var(--muted)]"
+            className="shrink-0 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-2 py-1 text-[10px] font-medium text-[var(--muted)]"
           >
             모바일 리스트
           </button>
@@ -523,23 +527,22 @@ export const BaseView: React.FC<BaseViewProps> = ({
         {swimlanes.map((lane) => (
           <div
             key={lane.key}
-            className="rounded-xl border border-[var(--border)] bg-[var(--bg)]/70 overflow-hidden"
+            className="w-full min-w-0 max-w-full overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--bg)]/70"
           >
             {lane.label && (
               <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--surface-subtle)]/70 px-3 py-1.5 text-xs font-semibold text-[var(--ink)]">
-                <span className="truncate">{lane.label}</span>
-                <span className="font-mono text-[11px] font-normal text-[var(--muted)]">
+                <span className="min-w-0 truncate">{lane.label}</span>
+                <span className="shrink-0 font-mono text-[11px] font-normal text-[var(--muted)]">
                   {lane.rows.length}
                 </span>
               </div>
             )}
 
             <div
-              className="grid gap-2 p-2"
-              style={{
-                gridTemplateColumns: `repeat(${columns.length}, minmax(175px, 1fr))`,
-              }}
+              onTouchStart={(e) => e.stopPropagation()}
+              className="w-full max-w-full overflow-x-auto overscroll-x-contain snap-x snap-mandatory p-2"
             >
+              <div className="flex w-max gap-2">
               {columns.map((col) => {
                 const colRows = lane.rows.filter(
                   (r) => String(getRowPropertyValue(r, colProp) ?? '') === col,
@@ -556,7 +559,7 @@ export const BaseView: React.FC<BaseViewProps> = ({
                       setDraggedPath(null);
                       if (path) void handleMoveCard(path, col);
                     }}
-                    className="flex min-h-[72px] flex-col rounded-lg border border-[var(--border)]/70 bg-[var(--surface)]/60 p-2"
+                    className="flex min-h-[72px] w-[220px] shrink-0 snap-start flex-col rounded-lg border border-[var(--border)]/70 bg-[var(--surface)]/60 p-2"
                   >
                     <div className="mb-1.5 flex items-center justify-between text-[11px] font-semibold">
                       <span
@@ -627,6 +630,7 @@ export const BaseView: React.FC<BaseViewProps> = ({
                   </div>
                 );
               })}
+              </div>
             </div>
           </div>
         ))}
@@ -910,7 +914,10 @@ export const BaseView: React.FC<BaseViewProps> = ({
     }
 
     return (
-      <div className="overflow-x-auto rounded-lg border border-[var(--border)]">
+      <div
+        onTouchStart={(e) => e.stopPropagation()}
+        className="w-full max-w-full overflow-x-auto overscroll-x-contain rounded-lg border border-[var(--border)]"
+      >
         <table className="w-full border-collapse text-xs">
           <thead className="bg-[var(--surface-subtle)]/90">
             <tr>
@@ -968,21 +975,21 @@ export const BaseView: React.FC<BaseViewProps> = ({
 
   return (
     <div
-      className={`rounded-xl border border-[var(--border)] bg-[var(--surface)]/80 ${
+      className={`w-full min-w-0 max-w-full overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]/80 ${
         embedded ? 'my-3' : ''
       }`}
     >
       {/* Header Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] px-3 py-2">
-        <div className="flex min-w-0 items-center gap-2">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] px-3 py-2">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
           <ViewIcon className="h-4 w-4 shrink-0 text-[var(--accent)]" />
-          <span className="truncate text-xs font-bold text-[var(--ink)]">{baseTitle}</span>
+          <span className="min-w-0 truncate text-xs font-bold text-[var(--ink)]">{baseTitle}</span>
 
           {parsedBase && parsedBase.views.length > 0 && (
             <select
               value={activeView?.name ?? ''}
               onChange={(e) => setSelectedViewName(e.target.value)}
-              className="max-w-[190px] rounded-md border border-[var(--border)] bg-[var(--bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--ink)] focus:border-[var(--accent)] focus:outline-none"
+              className="min-w-0 max-w-[160px] rounded-md border border-[var(--border)] bg-[var(--bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--ink)] focus:border-[var(--accent)] focus:outline-none"
             >
               {parsedBase.views.map((v) => (
                 <option key={v.name} value={v.name}>
@@ -993,13 +1000,13 @@ export const BaseView: React.FC<BaseViewProps> = ({
           )}
 
           {!initialLoading && (
-            <span className="font-mono text-[10px] text-[var(--muted)]">
+            <span className="shrink-0 font-mono text-[10px] text-[var(--muted)]">
               {rows.length}건
             </span>
           )}
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1">
           <button
             type="button"
             onClick={() => setRefreshTick((t) => t + 1)}
@@ -1022,7 +1029,7 @@ export const BaseView: React.FC<BaseViewProps> = ({
       </div>
 
       {/* Body */}
-      <div className="p-2.5">
+      <div className="min-w-0 max-w-full p-2.5">
         {initialLoading ? (
           <div className="flex items-center justify-center gap-2 py-6 text-xs text-[var(--muted)]">
             <Loader2 className="h-4 w-4 animate-spin text-[var(--accent)]" />
