@@ -22,6 +22,7 @@ import {
   saveConfig,
   setPinnedPaths,
 } from '../lib/db';
+import { fetchServerVaultStatus } from '../lib/github';
 import {
   downloadOfflinePack,
   flushPendingOps,
@@ -45,9 +46,14 @@ import {
 } from '../lib/frontmatter';
 import { formatDateISO, formatTimeHHMM, getYearMonth } from '../lib/dates';
 
+export type AuthSource = 'server' | 'pat' | 'sample';
+
 interface VaultContextValue {
   config: VaultConfig;
   ready: boolean;
+  authSource: AuthSource;
+  serverConfigured: boolean;
+  viewerName: string;
   isConnected: boolean;
   isOnline: boolean;
   isSyncing: boolean;
@@ -76,7 +82,8 @@ interface VaultContextValue {
   toasts: ToastMessage[];
   pushToast: (text: string, tone?: ToastMessage['tone']) => void;
   updateConfig: (partial: Partial<VaultConfig>) => Promise<void>;
-  disconnectVault: () => Promise<void>;
+  disconnectPat: () => Promise<void>;
+  refreshServerStatus: () => Promise<boolean>;
   getNote: (path: string, forceRemote?: boolean) => Promise<CachedNote | null>;
   saveNote: (path: string, content: string, commitMessage?: string) => Promise<CachedNote>;
   toggleCheckbox: (path: string, lineNumber: number) => Promise<CachedNote | null>;
@@ -98,6 +105,8 @@ const VaultContext = createContext<VaultContextValue | null>(null);
 
 export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [config, setConfig] = useState<VaultConfig>(DEFAULT_CONFIG);
+  const [serverConfigured, setServerConfigured] = useState(false);
+  const [viewerName, setViewerName] = useState('');
   const [ready, setReady] = useState(false);
   const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
   const [isSyncing, setIsSyncing] = useState(false);
@@ -122,13 +131,18 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [noteRevision, setNoteRevision] = useState(0);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
-  // In-memory store for sample mode so editing/checkboxes/quicklog work cleanly without polluting IndexedDB
   const sampleRef = useRef<ReturnType<typeof buildSampleVault> | null>(null);
   const configRef = useRef<VaultConfig>(DEFAULT_CONFIG);
+  const serverConfiguredRef = useRef(false);
   const toastIdRef = useRef(1);
   const flushTimerRef = useRef<number | null>(null);
 
-  const isConnected = Boolean(config.pat.trim());
+  const authSource: AuthSource = serverConfigured
+    ? 'server'
+    : config.pat.trim()
+      ? 'pat'
+      : 'sample';
+  const isConnected = authSource !== 'sample';
 
   const pushToast = useCallback((text: string, tone: ToastMessage['tone'] = 'info') => {
     const id = toastIdRef.current++;
@@ -165,7 +179,6 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setLastSyncAt(syncAt);
   }, []);
 
-  // Apply theme preference to <html>
   useEffect(() => {
     const root = document.documentElement;
     if (config.theme === 'dark') {
@@ -179,35 +192,56 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   }, [config.theme]);
 
-  // Initial hydration
+  // Initial hydration + check Cursor server-side secret proxy status
   useEffect(() => {
     let active = true;
     (async () => {
-      const [cfg, pins, recents] = await Promise.all([
+      const [cfg, pins, recents, serverStatus] = await Promise.all([
         loadConfig(),
         getPinnedPaths(),
         getRecentPaths(),
+        navigator.onLine ? fetchServerVaultStatus() : Promise.resolve(null),
       ]);
       if (!active) return;
-      configRef.current = cfg;
-      setConfig(cfg);
+
+      const srvReady = Boolean(serverStatus?.configured);
+      serverConfiguredRef.current = srvReady;
+      setServerConfigured(srvReady);
+      setViewerName(serverStatus?.viewerName ?? '');
+
+      const mergedCfg: VaultConfig =
+        srvReady && serverStatus
+          ? {
+              ...cfg,
+              owner: serverStatus.owner,
+              repo: serverStatus.repo,
+              branch: serverStatus.branch,
+              vaultRoot: serverStatus.vaultRoot,
+            }
+          : cfg;
+
+      configRef.current = mergedCfg;
+      setConfig(mergedCfg);
       setPinnedPathsState(pins);
       setRecentPathsState(recents);
-      await refreshLocalMeta(Boolean(cfg.pat.trim()));
+
+      // Even if offline right now, if IndexedDB already holds a cached real vault tree, stay connected to cache
+      const cachedTreeCount = await db.treeIndex.count();
+      const connected = srvReady || Boolean(mergedCfg.pat.trim()) || (!navigator.onLine && cachedTreeCount > 0);
+      await refreshLocalMeta(connected);
       setReady(true);
 
-      // Background incremental sync if connected & online
-      if (cfg.pat.trim() && navigator.onLine) {
+      if ((srvReady || mergedCfg.pat.trim()) && navigator.onLine) {
         try {
           setIsSyncing(true);
-          await flushPendingOps(cfg);
-          await syncTreeMetadata(cfg, false);
+          await flushPendingOps(mergedCfg, srvReady);
+          await syncTreeMetadata(mergedCfg, srvReady, false);
           if (active) {
             await refreshLocalMeta(true);
             setNoteRevision((r) => r + 1);
           }
         } catch {
-          // Stay silent on background boot error; user can still use cache
+          // Stay usable on local cache if remote call fails on boot
         } finally {
           if (active) setIsSyncing(false);
         }
@@ -226,10 +260,11 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
       flushTimerRef.current = window.setTimeout(async () => {
         const cfg = configRef.current;
-        if (!cfg.pat.trim() || !navigator.onLine) return;
+        const useServer = serverConfiguredRef.current;
+        if ((!useServer && !cfg.pat.trim()) || !navigator.onLine) return;
         setIsSyncing(true);
         try {
-          const outcome = await flushPendingOps(cfg);
+          const outcome = await flushPendingOps(cfg, useServer);
           await refreshLocalMeta(true);
           if (outcome.autoMerged > 0) {
             pushToast(`원격 변경과 자동 병합하여 ${outcome.autoMerged}건 동기화했습니다.`, 'success');
@@ -247,11 +282,10 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [pushToast, refreshLocalMeta],
   );
 
-  // Listen to online/offline & visibility changes for automatic offline queue flushing
   useEffect(() => {
     const handleOnline = () => {
       setIsOnline(true);
-      if (configRef.current.pat.trim()) {
+      if (serverConfiguredRef.current || configRef.current.pat.trim()) {
         pushToast('온라인 복귀 — 대기 중인 변경을 동기화합니다.', 'info');
         scheduleFlush(200);
       }
@@ -261,7 +295,11 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       pushToast('오프라인 모드 — 변경사항은 로컬에 안전하게 보관됩니다.', 'warning');
     };
     const handleVisibility = () => {
-      if (document.visibilityState === 'visible' && navigator.onLine && configRef.current.pat.trim()) {
+      if (
+        document.visibilityState === 'visible' &&
+        navigator.onLine &&
+        (serverConfiguredRef.current || configRef.current.pat.trim())
+      ) {
         scheduleFlush(300);
       }
     };
@@ -275,6 +313,29 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, [pushToast, scheduleFlush]);
+
+  const refreshServerStatus = useCallback(async (): Promise<boolean> => {
+    const status = await fetchServerVaultStatus();
+    const srvReady = Boolean(status?.configured);
+    serverConfiguredRef.current = srvReady;
+    setServerConfigured(srvReady);
+    setViewerName(status?.viewerName ?? '');
+    if (srvReady && status) {
+      const next = {
+        ...configRef.current,
+        owner: status.owner,
+        repo: status.repo,
+        branch: status.branch,
+        vaultRoot: status.vaultRoot,
+      };
+      configRef.current = next;
+      setConfig(next);
+      await saveConfig(next);
+      await refreshLocalMeta(true);
+      setNoteRevision((r) => r + 1);
+    }
+    return srvReady;
+  }, [refreshLocalMeta]);
 
   const updateConfig = useCallback(
     async (partial: Partial<VaultConfig>) => {
@@ -290,35 +351,41 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         prev.branch !== next.branch ||
         prev.vaultRoot !== next.vaultRoot;
 
-      if (repoChanged && next.pat.trim()) {
+      if (repoChanged && (serverConfiguredRef.current || next.pat.trim())) {
         await clearVaultCaches();
       }
-      await refreshLocalMeta(Boolean(next.pat.trim()));
+      await refreshLocalMeta(serverConfiguredRef.current || Boolean(next.pat.trim()));
       setNoteRevision((r) => r + 1);
     },
     [refreshLocalMeta],
   );
 
-  const disconnectVault = useCallback(async () => {
+  const disconnectPat = useCallback(async () => {
     const next = { ...configRef.current, pat: '' };
     configRef.current = next;
     setConfig(next);
     await saveConfig(next);
-    await clearVaultCaches();
-    sampleRef.current = buildSampleVault();
-    await refreshLocalMeta(false);
-    setNoteHistory([]);
+    if (!serverConfiguredRef.current) {
+      await clearVaultCaches();
+      sampleRef.current = buildSampleVault();
+      await refreshLocalMeta(false);
+      setNoteHistory([]);
+    }
     setNoteRevision((r) => r + 1);
-    pushToast('GitHub 연결을 해제하고 로컬 캐시를 초기화했습니다.', 'info');
+    pushToast('브라우저에 저장된 수동 PAT를 삭제했습니다.', 'info');
   }, [pushToast, refreshLocalMeta]);
 
   const getNote = useCallback(async (path: string, forceRemote = false): Promise<CachedNote | null> => {
     const cfg = configRef.current;
-    if (!cfg.pat.trim()) {
-      if (!sampleRef.current) sampleRef.current = buildSampleVault();
-      return sampleRef.current.notes[path] ?? null;
+    const useServer = serverConfiguredRef.current;
+    if (!useServer && !cfg.pat.trim()) {
+      const cachedCount = await db.treeIndex.count();
+      if (navigator.onLine || cachedCount === 0) {
+        if (!sampleRef.current) sampleRef.current = buildSampleVault();
+        return sampleRef.current.notes[path] ?? null;
+      }
     }
-    const note = await loadNote(cfg, path, { forceRemote });
+    const note = await loadNote(cfg, path, useServer, { forceRemote });
     if (note) {
       setCachedNotePaths((prev) => {
         if (prev.has(path)) return prev;
@@ -333,10 +400,11 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const saveNote = useCallback(
     async (path: string, content: string, commitMessage?: string): Promise<CachedNote> => {
       const cfg = configRef.current;
+      const useServer = serverConfiguredRef.current;
       const baseName = path.split('/').pop() ?? path;
       const msg = commitMessage ?? `web: update ${baseName}`;
 
-      if (!cfg.pat.trim()) {
+      if (!useServer && !cfg.pat.trim()) {
         if (!sampleRef.current) sampleRef.current = buildSampleVault();
         const note: CachedNote = {
           path,
@@ -431,72 +499,24 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [getDailyNotePath, getNote, pushToast, saveNote],
   );
 
-  const getTasksForDate = useCallback(
-    async (dateISO: string): Promise<TaskNoteItem[]> => {
-      const cfg = configRef.current;
-      const ym = getYearMonth(dateISO);
-      const folderPrefix = `${cfg.tasksFolder.replace(/\/+$/, '')}/${ym}/`;
+  const getTasksForDate = useCallback(async (dateISO: string): Promise<TaskNoteItem[]> => {
+    const cfg = configRef.current;
+    const useServer = serverConfiguredRef.current;
+    const ym = getYearMonth(dateISO);
+    const folderPrefix = `${cfg.tasksFolder.replace(/\/+$/, '')}/${ym}/`;
 
-      if (!cfg.pat.trim()) {
-        if (!sampleRef.current) sampleRef.current = buildSampleVault();
-        const items: TaskNoteItem[] = [];
-        for (const [path, note] of Object.entries(sampleRef.current.notes)) {
-          if (!path.startsWith(folderPrefix)) continue;
-          const fmDate = normalizeDateValue(note.frontmatter['날짜']);
-          if (fmDate !== dateISO) continue;
-          items.push({
-            path,
-            title: path.split('/').pop()?.replace(/\.md$/i, '') ?? path,
-            date: fmDate,
-            status: String(note.frontmatter['상태'] ?? 'Not Started'),
-            priority: String(note.frontmatter['우선순위'] ?? '2'),
-            allocatedMinutes: note.frontmatter['할당시간']
-              ? Number(note.frontmatter['할당시간'])
-              : undefined,
-            northStars: extractWikilinkLabels(note.frontmatter['북극성']),
-            goals: extractWikilinkLabels(note.frontmatter['목표']),
-          });
-        }
-        return sortTasks(items);
-      }
-
-      // Fetch any uncached task files for this month if online (bounded concurrency)
-      const monthEntries = (await db.treeIndex.toArray()).filter(
-        (e) => e.path.startsWith(folderPrefix) && e.ext === 'md',
-      );
-
-      if (navigator.onLine) {
-        const cachedKeys = new Set((await db.noteCache.toCollection().primaryKeys()) as string[]);
-        const missing = monthEntries.filter((e) => !cachedKeys.has(e.path));
-        if (missing.length > 0 && missing.length <= 160) {
-          let idx = 0;
-          const workers = Array.from({ length: Math.min(6, missing.length) }, async () => {
-            while (idx < missing.length) {
-              const entry = missing[idx++];
-              try {
-                await loadNote(cfg, entry.path);
-              } catch {
-                // ignore individual fetch error
-              }
-            }
-          });
-          await Promise.all(workers);
-        }
-      }
-
-      const cached = await db.noteCache.bulkGet(monthEntries.map((e) => e.path));
+    if (!useServer && !cfg.pat.trim()) {
+      if (!sampleRef.current) sampleRef.current = buildSampleVault();
       const items: TaskNoteItem[] = [];
-      for (const note of cached) {
-        if (!note) continue;
+      for (const [path, note] of Object.entries(sampleRef.current.notes)) {
+        if (!path.startsWith(folderPrefix)) continue;
         const fmDate = normalizeDateValue(note.frontmatter['날짜']);
         if (fmDate !== dateISO) continue;
-        const status = String(note.frontmatter['상태'] ?? 'Not Started');
-        if (status === 'Failed') continue;
         items.push({
-          path: note.path,
-          title: note.path.split('/').pop()?.replace(/\.md$/i, '') ?? note.path,
+          path,
+          title: path.split('/').pop()?.replace(/\.md$/i, '') ?? path,
           date: fmDate,
-          status,
+          status: String(note.frontmatter['상태'] ?? 'Not Started'),
           priority: String(note.frontmatter['우선순위'] ?? '2'),
           allocatedMinutes: note.frontmatter['할당시간']
             ? Number(note.frontmatter['할당시간'])
@@ -505,11 +525,56 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           goals: extractWikilinkLabels(note.frontmatter['목표']),
         });
       }
-
       return sortTasks(items);
-    },
-    [],
-  );
+    }
+
+    const monthEntries = (await db.treeIndex.toArray()).filter(
+      (e) => e.path.startsWith(folderPrefix) && e.ext === 'md',
+    );
+
+    if (navigator.onLine) {
+      const cachedKeys = new Set((await db.noteCache.toCollection().primaryKeys()) as string[]);
+      const missing = monthEntries.filter((e) => !cachedKeys.has(e.path));
+      if (missing.length > 0 && missing.length <= 160) {
+        let idx = 0;
+        const workers = Array.from({ length: Math.min(6, missing.length) }, async () => {
+          while (idx < missing.length) {
+            const entry = missing[idx++];
+            try {
+              await loadNote(cfg, entry.path, useServer);
+            } catch {
+              // ignore individual fetch error
+            }
+          }
+        });
+        await Promise.all(workers);
+      }
+    }
+
+    const cached = await db.noteCache.bulkGet(monthEntries.map((e) => e.path));
+    const items: TaskNoteItem[] = [];
+    for (const note of cached) {
+      if (!note) continue;
+      const fmDate = normalizeDateValue(note.frontmatter['날짜']);
+      if (fmDate !== dateISO) continue;
+      const status = String(note.frontmatter['상태'] ?? 'Not Started');
+      if (status === 'Failed') continue;
+      items.push({
+        path: note.path,
+        title: note.path.split('/').pop()?.replace(/\.md$/i, '') ?? note.path,
+        date: fmDate,
+        status,
+        priority: String(note.frontmatter['우선순위'] ?? '2'),
+        allocatedMinutes: note.frontmatter['할당시간']
+          ? Number(note.frontmatter['할당시간'])
+          : undefined,
+        northStars: extractWikilinkLabels(note.frontmatter['북극성']),
+        goals: extractWikilinkLabels(note.frontmatter['목표']),
+      });
+    }
+
+    return sortTasks(items);
+  }, []);
 
   const updateTaskStatus = useCallback(
     async (taskPath: string, nextStatus: string) => {
@@ -524,11 +589,12 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const getAsset = useCallback(async (entry: TreeEntry): Promise<CachedAsset | null> => {
     const cfg = configRef.current;
-    if (!cfg.pat.trim()) {
+    const useServer = serverConfiguredRef.current;
+    if (!useServer && !cfg.pat.trim()) {
       if (!sampleRef.current) sampleRef.current = buildSampleVault();
       return sampleRef.current.assets[entry.path] ?? null;
     }
-    const asset = await loadBinaryAsset(cfg, entry);
+    const asset = await loadBinaryAsset(cfg, entry, useServer);
     if (asset) {
       setCachedAssetPaths((prev) => {
         if (prev.has(entry.path)) return prev;
@@ -551,8 +617,12 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const syncNow = useCallback(
     async (forceTree = false) => {
       const cfg = configRef.current;
-      if (!cfg.pat.trim()) {
-        pushToast('먼저 동기화 탭에서 GitHub 토큰을 연결해 주세요.', 'warning');
+      let useServer = serverConfiguredRef.current;
+      if (!useServer && !cfg.pat.trim()) {
+        useServer = await refreshServerStatus();
+      }
+      if (!useServer && !cfg.pat.trim()) {
+        pushToast('먼저 Apps > App Secrets에 OBSIDIAN_VAULT_TOKEN을 등록해 주세요.', 'warning');
         return;
       }
       if (!navigator.onLine) {
@@ -562,8 +632,8 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       setIsSyncing(true);
       try {
-        const flushRes = await flushPendingOps(cfg);
-        const treeRes = await syncTreeMetadata(cfg, forceTree);
+        const flushRes = await flushPendingOps(cfg, useServer);
+        const treeRes = await syncTreeMetadata(cfg, useServer, forceTree);
         await refreshLocalMeta(true);
         setNoteRevision((r) => r + 1);
 
@@ -585,14 +655,15 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         setIsSyncing(false);
       }
     },
-    [pushToast, refreshLocalMeta],
+    [pushToast, refreshLocalMeta, refreshServerStatus],
   );
 
   const startOfflinePack = useCallback(
     async (includeVouchers: boolean) => {
       const cfg = configRef.current;
-      if (!cfg.pat.trim()) {
-        pushToast('먼저 GitHub 토큰을 연결해 주세요.', 'warning');
+      const useServer = serverConfiguredRef.current;
+      if (!useServer && !cfg.pat.trim()) {
+        pushToast('먼저 GitHub Vault를 연결해 주세요.', 'warning');
         return;
       }
       if (!navigator.onLine) {
@@ -602,7 +673,9 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       const ym = getYearMonth(formatDateISO(new Date(), cfg.timezone));
       try {
-        const res = await downloadOfflinePack(cfg, ym, includeVouchers, (p) => setOfflinePack(p));
+        const res = await downloadOfflinePack(cfg, ym, includeVouchers, useServer, (p) =>
+          setOfflinePack(p),
+        );
         await refreshLocalMeta(true);
         setNoteRevision((r) => r + 1);
         pushToast(
@@ -620,9 +693,10 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const resolveConflictOp = useCallback(
     async (path: string, resolution: 'keep_local' | 'use_remote' | 'save_copy') => {
       const cfg = configRef.current;
+      const useServer = serverConfiguredRef.current;
       setIsSyncing(true);
       try {
-        const resultPath = await resolveConflict(cfg, path, resolution);
+        const resultPath = await resolveConflict(cfg, path, resolution, useServer);
         await refreshLocalMeta(true);
         setActiveConflict(null);
         setNoteRevision((r) => r + 1);
@@ -641,7 +715,7 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   );
 
   const getCacheStats = useCallback(async () => {
-    if (!configRef.current.pat.trim()) {
+    if (!serverConfiguredRef.current && !configRef.current.pat.trim()) {
       const sample = sampleRef.current ?? buildSampleVault();
       const assets = Object.values(sample.assets);
       return {
@@ -663,9 +737,10 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     if (q.length < 2) return [];
     const results: Array<{ path: string; snippet: string }> = [];
 
-    const notes = !configRef.current.pat.trim()
-      ? Object.values((sampleRef.current ?? buildSampleVault()).notes)
-      : await db.noteCache.toArray();
+    const notes =
+      !serverConfiguredRef.current && !configRef.current.pat.trim()
+        ? Object.values((sampleRef.current ?? buildSampleVault()).notes)
+        : await db.noteCache.toArray();
 
     for (const note of notes) {
       const idx = note.content.toLowerCase().indexOf(q);
@@ -706,6 +781,9 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const value: VaultContextValue = {
     config,
     ready,
+    authSource,
+    serverConfigured,
+    viewerName,
     isConnected,
     isOnline,
     isSyncing,
@@ -734,7 +812,8 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     toasts,
     pushToast,
     updateConfig,
-    disconnectVault,
+    disconnectPat,
+    refreshServerStatus,
     getNote,
     saveNote,
     toggleCheckbox,

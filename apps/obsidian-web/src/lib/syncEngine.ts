@@ -19,6 +19,10 @@ import {
 import { parseFrontmatter } from './frontmatter';
 import { merge3Way } from './merge3';
 
+function hasAuth(config: VaultConfig, useServerProxy: boolean): boolean {
+  return useServerProxy || Boolean(config.pat.trim());
+}
+
 export function toRepoPath(config: VaultConfig, vaultRelPath: string): string {
   const root = config.vaultRoot.replace(/^\/+|\/+$/g, '');
   const rel = vaultRelPath.replace(/^\/+/, '');
@@ -56,9 +60,10 @@ export function buildTreeEntryFromPath(
  */
 export async function syncTreeMetadata(
   config: VaultConfig,
+  useServerProxy: boolean,
   force = false,
 ): Promise<{ changed: boolean; count: number; truncated: boolean }> {
-  const latestTreeSha = await fetchBranchTreeSha(config);
+  const latestTreeSha = await fetchBranchTreeSha(config, useServerProxy);
   const lastTreeSha = await getLastTreeSha();
 
   if (!force && lastTreeSha === latestTreeSha) {
@@ -68,14 +73,13 @@ export async function syncTreeMetadata(
     }
   }
 
-  const { entries, truncated } = await fetchVaultTree(config, latestTreeSha);
+  const { entries, truncated } = await fetchVaultTree(config, latestTreeSha, useServerProxy);
   const entryMap = new Map(entries.map((e) => [e.path, e]));
 
   await db.transaction('rw', [db.treeIndex, db.noteCache, db.pendingOps], async () => {
     await db.treeIndex.clear();
     await db.treeIndex.bulkPut(entries);
 
-    // Drop stale cached notes that have no pending local edits so next open fetches fresh bytes
     const cachedNotes = await db.noteCache.toArray();
     const pendingSet = new Set((await db.pendingOps.toArray()).map((p) => p.path));
     const stalePaths: string[] = [];
@@ -103,6 +107,7 @@ export async function syncTreeMetadata(
 export async function loadNote(
   config: VaultConfig,
   path: string,
+  useServerProxy: boolean,
   options?: { forceRemote?: boolean },
 ): Promise<CachedNote | null> {
   const pending = await db.pendingOps.get(path);
@@ -127,7 +132,7 @@ export async function loadNote(
     }
   }
 
-  if (!config.pat || !navigator.onLine) {
+  if (!hasAuth(config, useServerProxy) || !navigator.onLine) {
     return cached ?? null;
   }
 
@@ -136,10 +141,10 @@ export async function loadNote(
     let sha: string;
 
     if (treeEntry && !options?.forceRemote) {
-      content = await fetchBlobText(config, treeEntry.sha);
+      content = await fetchBlobText(config, treeEntry.sha, useServerProxy);
       sha = treeEntry.sha;
     } else {
-      const remote = await fetchFileContents(config, toRepoPath(config, path));
+      const remote = await fetchFileContents(config, toRepoPath(config, path), useServerProxy);
       if (!remote) return null;
       content = remote.content;
       sha = remote.sha;
@@ -166,17 +171,18 @@ export async function loadNote(
 export async function loadBinaryAsset(
   config: VaultConfig,
   entry: TreeEntry,
+  useServerProxy: boolean,
 ): Promise<CachedAsset | null> {
   const cached = await db.assetCache.get(entry.path);
   if (cached && (cached.remoteSha === entry.sha || !navigator.onLine)) {
     return cached;
   }
 
-  if (!config.pat || !navigator.onLine) {
+  if (!hasAuth(config, useServerProxy) || !navigator.onLine) {
     return cached ?? null;
   }
 
-  const { blob, mimeType } = await fetchBlobBinary(config, entry.sha, entry.ext);
+  const { blob, mimeType } = await fetchBlobBinary(config, entry.sha, entry.ext, useServerProxy);
   const asset: CachedAsset = {
     path: entry.path,
     blob,
@@ -202,8 +208,9 @@ export async function saveNoteOptimistic(
   const existingPending = await db.pendingOps.get(path);
   const treeEntry = await db.treeIndex.get(path);
 
-  // Preserve the original baseSha & baseContent of the first offline edit for accurate 3-way merge
-  const baseSha = existingPending ? existingPending.baseSha : (existingNote?.remoteSha ?? treeEntry?.sha ?? null);
+  const baseSha = existingPending
+    ? existingPending.baseSha
+    : (existingNote?.remoteSha ?? treeEntry?.sha ?? null);
   const baseContent = existingPending ? existingPending.baseContent : (existingNote?.content ?? '');
 
   const now = Date.now();
@@ -247,9 +254,12 @@ export interface FlushOutcome {
 /**
  * Flushes all queued offline edits to GitHub, with automatic 3-way merge on 409 SHA conflicts.
  */
-export async function flushPendingOps(config: VaultConfig): Promise<FlushOutcome> {
+export async function flushPendingOps(
+  config: VaultConfig,
+  useServerProxy: boolean,
+): Promise<FlushOutcome> {
   const outcome: FlushOutcome = { synced: 0, autoMerged: 0, conflicts: 0, errors: 0 };
-  if (!config.pat || !navigator.onLine) return outcome;
+  if (!hasAuth(config, useServerProxy) || !navigator.onLine) return outcome;
 
   const ops = await db.pendingOps.orderBy('updatedAt').toArray();
   for (const op of ops) {
@@ -268,6 +278,7 @@ export async function flushPendingOps(config: VaultConfig): Promise<FlushOutcome
         op.content,
         op.commitMessage,
         op.baseSha,
+        useServerProxy,
       );
 
       await db.transaction('rw', [db.pendingOps, db.noteCache, db.treeIndex], async () => {
@@ -284,12 +295,17 @@ export async function flushPendingOps(config: VaultConfig): Promise<FlushOutcome
       outcome.synced++;
     } catch (err) {
       if (err instanceof GitHubError && (err.status === 409 || err.status === 422)) {
-        // Remote changed while we edited — fetch latest remote and attempt clean 3-way merge
         try {
-          const remote = await fetchFileContents(config, repoPath);
+          const remote = await fetchFileContents(config, repoPath, useServerProxy);
           if (!remote) {
-            // Remote file didn't exist — retry create without SHA
-            const { newSha } = await putFileContents(config, repoPath, op.content, op.commitMessage, null);
+            const { newSha } = await putFileContents(
+              config,
+              repoPath,
+              op.content,
+              op.commitMessage,
+              null,
+              useServerProxy,
+            );
             await db.pendingOps.delete(op.path);
             await db.noteCache.put({
               path: op.path,
@@ -311,6 +327,7 @@ export async function flushPendingOps(config: VaultConfig): Promise<FlushOutcome
               mergeResult.merged,
               `${op.commitMessage} (auto-merged)`,
               remote.sha,
+              useServerProxy,
             );
             await db.transaction('rw', [db.pendingOps, db.noteCache, db.treeIndex], async () => {
               await db.pendingOps.delete(op.path);
@@ -360,6 +377,7 @@ export async function resolveConflict(
   config: VaultConfig,
   path: string,
   resolution: 'keep_local' | 'use_remote' | 'save_copy',
+  useServerProxy: boolean,
 ): Promise<string | null> {
   const op = await db.pendingOps.get(path);
   if (!op || !op.conflictRemoteSha || op.conflictRemoteContent === undefined) return null;
@@ -390,6 +408,7 @@ export async function resolveConflict(
       op.content,
       `${op.commitMessage} (resolve conflict: keep local)`,
       op.conflictRemoteSha,
+      useServerProxy,
     );
     await db.transaction('rw', [db.pendingOps, db.noteCache, db.treeIndex], async () => {
       await db.pendingOps.delete(path);
@@ -405,7 +424,6 @@ export async function resolveConflict(
     return path;
   }
 
-  // save_copy: keep remote intact at original path, save local version as sibling conflict copy
   const now = new Date();
   const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}-${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}`;
   const copyPath = path.replace(/\.md$/i, ` (web-conflict ${stamp}).md`);
@@ -416,6 +434,7 @@ export async function resolveConflict(
     op.content,
     `web: conflict copy for ${path}`,
     null,
+    useServerProxy,
   );
 
   await db.transaction('rw', [db.pendingOps, db.noteCache, db.treeIndex], async () => {
@@ -441,19 +460,17 @@ export async function resolveConflict(
 }
 
 /**
- * Downloads the high-priority Offline Pack into IndexedDB with bounded concurrency:
- * - UK Trip markdown notes + reservation PDF/PNG vouchers
- * - Latest 30 Daily Notes
- * - Current month's Task Notes (for offline Today's Task Board)
+ * Downloads the high-priority Offline Pack into IndexedDB with bounded concurrency.
  */
 export async function downloadOfflinePack(
   config: VaultConfig,
   yearMonth: string,
   includeVouchers: boolean,
+  useServerProxy: boolean,
   onProgress: (p: OfflinePackProgress) => void,
 ): Promise<{ notesCount: number; assetsCount: number }> {
   onProgress({ active: true, phase: '트리 인덱스 확인 중...', done: 0, total: 1 });
-  await syncTreeMetadata(config, false);
+  await syncTreeMetadata(config, useServerProxy, false);
 
   const allEntries = await db.treeIndex.toArray();
   const tripPrefix = `${config.tripFolder}/`;
@@ -499,7 +516,7 @@ export async function downloadOfflinePack(
   onProgress({ active: true, phase: '영국여행 · 하루기록 · 할 일 노트 저장 중...', done, total });
   await runPool(noteTargets, 5, async (entry) => {
     try {
-      await loadNote(config, entry.path);
+      await loadNote(config, entry.path, useServerProxy);
     } catch {
       // continue downloading remaining files
     } finally {
@@ -512,7 +529,7 @@ export async function downloadOfflinePack(
     onProgress({ active: true, phase: '예약 PDF · 이미지 바우처 오프라인 저장 중...', done, total });
     await runPool(assetTargets, 3, async (entry) => {
       try {
-        await loadBinaryAsset(config, entry);
+        await loadBinaryAsset(config, entry, useServerProxy);
       } catch {
         // continue downloading remaining vouchers
       } finally {
