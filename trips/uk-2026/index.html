@@ -897,7 +897,7 @@ const DAYS = [
   "kind": "city",
   "tag": "마지막 날",
   "title": "동런던 시장과 시티",
-  "sub": "동런던 시장 → 레든홀·뱅크 → 런던 타워·타워 브리지 → 스카이 가든 → 세인트 폴 → 쇼디치.",
+  "sub": "동런던 시장 → 레든홀·뱅크 → 런던 타워·타워 브리지 → 시티에서 휴식 → 세인트 폴 → 쇼디치.",
   "stops": [
     [
       "09:30",
@@ -906,10 +906,6 @@ const DAYS = [
     [
       "12:45",
       "레든홀 마켓"
-    ],
-    [
-      "15:00",
-      "스카이 가든"
     ],
     [
       "21:00",
@@ -961,9 +957,8 @@ const DAYS = [
     ],
     [
       "15:00~16:00",
-      "스카이 가든",
-      "표 확보 시 입장. 기존 Horizon 22는 대체 전망대로 둔다.",
-      true
+      "시티에서 휴식·자유시간",
+      "17:00 세인트 폴 일정 전까지 여유 시간."
     ],
     [
       "16:00~16:45",
@@ -994,8 +989,7 @@ const DAYS = [
   ],
   "tips": [
     "시장은 좁고 붐빔. 가방은 앞으로.",
-    "출국 전날. 짐은 석식 때 싸 둠.",
-    "스카이 가든 표를 확인하고 Horizon 22를 대체 전망대로 활용."
+    "출국 전날. 짐은 석식 때 싸 둠."
   ],
   "links": [
     [
@@ -1009,10 +1003,6 @@ const DAYS = [
     [
       "Nightjar",
       "https://www.barnightjar.com/"
-    ],
-    [
-      "스카이 가든",
-      "https://skygarden.london/booking/?direct=true"
     ]
   ]
 },
@@ -1174,7 +1164,7 @@ const STOP_PLACES = {
   d1217: { "킹스크로스 9¾": ["kingsx"], "코울 드롭스 야드": ["coal"], "캠든 마켓": ["camden"], "프림로즈 힐": ["primrose"], "캠든 펍 공연": ["dublin"] },
   d1218: {"웨스트민스터 다리":["westbridge"],"테이트 모던":["tatemodern"],"밀레니엄 브리지":["millennium"],"보로 마켓":["borough"],"더 샤드 외관":["shard"],"구시청사 · 타워 브리지 남쪽":["oldcityhall","towerbridge"],"사우스뱅크 윈터 마켓 → 숙소":["southbank"],"숙소 석식 · 휴식":["stay"],"숙소 출발 → Dublin Castle":["dublin"]},
   d1219: {"그리니치":["greenwich"],"카나리 워프":["canary"],"옥스퍼드 스트리트 · 버윅 스트리트 · House of MinaLima":["oxfordstreet","berwick","minalima"],"차이나타운 · 덴마크 스트리트":["ldnchinatown","denmark"],"리젠트 스트리트 · 리버티 · 카너비 · 피카딜리 서커스":["regentst","liberty","carnaby","piccadilly"],"숙소 석식 · 휴식":["stay"],"숙소 출발 → Lexington":["lexington"]},
-  d1220: {"콜럼비아 로드 꽃시장":["columbia"],"브릭 레인 · Beigel Bake":["beigel"],"올드 스피탈필즈 마켓":["spitalfields"],"레든홀 마켓":["leaden"],"뱅크 지구":["bank"],"런던 타워 외관 · 타워 브리지":["towerlondon","towerbridge"],"스카이 가든":["skygarden"],"세인트 폴 저녁 기도":["stpauls"],"숙소 석식 · 짐 싸기":["stay"],"쇼디치 · 올드 스트리트":["shoreditch"],"Nightjar":["nightjar"]},
+  d1220: {"콜럼비아 로드 꽃시장":["columbia"],"브릭 레인 · Beigel Bake":["beigel"],"올드 스피탈필즈 마켓":["spitalfields"],"레든홀 마켓":["leaden"],"뱅크 지구":["bank"],"런던 타워 외관 · 타워 브리지":["towerlondon","towerbridge"],"세인트 폴 저녁 기도":["stpauls"],"숙소 석식 · 짐 싸기":["stay"],"쇼디치 · 올드 스트리트":["shoreditch"],"Nightjar":["nightjar"]},
   d1221: {"버킹엄 궁전 외관":["buckingham"],"웨스트민스터 사원":["westabbey"],"숙소 복귀 · 짐 찾기":["stay"],"숙소 출발 → 히드로 터미널 4":["lhr4"],"인천공항 제2터미널 도착":["icn"]}
 };
 // 지도 화면을 맞출 지역 (당일치기면 현지만). 이번 일정은 당일치기 없음
