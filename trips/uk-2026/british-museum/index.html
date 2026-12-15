@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>대영박물관 도슨트</title>
+<meta name="claude:search" content="대영박물관 하루 관람용 셀프 도슨트 안내서. 메소포타미아, 이집트, 그리스, 로마와 영국 순서로 방 번호, 시간표, 작품 이야기와 찾아볼 점을 정리했다. 층별 개략도와 체크 표시가 있는 모바일용 박물관 가이드 페이지.">
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#10131c);--ink:light-dark(#16181d,#eceae4);--mute:light-dark(#5b5f69,#a3a7b2);--line:light-dark(#e3e0d8,#2a2f3c);--lapis:#1f3a93;--lap2:light-dark(#e9edf8,#18213d);--terra:#c8553d;--sand:light-dark(#efe6d2,#2b2a26);--card:light-dark(#faf9f6,#161a25)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 "IBM Plex Sans KR",system-ui,sans-serif;overflow-x:clip}
+html{scroll-padding-top:64px}
+a{color:inherit}
+.wrap{max-width:1100px;margin:0 auto;padding:0 18px}
+header{background:var(--lapis);color:#fff}
+header .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:28px;align-items:center;padding-top:18px;padding-bottom:34px}
+.back{display:inline-block;font-size:14px;opacity:.8;text-decoration:none;margin-bottom:22px}
+h1{font-size:clamp(32px,5.4vw,50px);line-height:1.08;margin:0 0 14px;font-weight:700}
+.sub{font-size:17px;opacity:.9;margin:0 0 18px}
+.arc{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 18px;padding:0;list-style:none}
+.arc li{background:rgba(255,255,255,.12);border-radius:999px;padding:4px 12px;font-size:14px}
+.facts{font-size:14px;opacity:.85;margin:0}
+.maps{display:grid;gap:10px}
+.maps figure{margin:0;background:rgba(255,255,255,.07);border-radius:14px;padding:10px 10px 6px}
+.maps figcaption{font-size:13px;opacity:.85;padding:0 4px 4px}
+svg{display:block;width:100%;height:auto}
+nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+.scroll{overflow-x:auto;display:flex;gap:4px;padding:8px 18px;max-width:1100px;margin:0 auto;scrollbar-width:none}
+.scroll a{flex:none;text-decoration:none;font-size:14px;padding:8px 12px;border-radius:999px;color:var(--mute)}
+.scroll a:hover,.scroll a:focus-visible{background:var(--lap2);color:var(--ink)}
+@media(max-width:900px){nav{position:static}}
+section{padding:34px 0 8px}
+h2{font-size:28px;line-height:1.15;margin:0 0 6px}
+.lede{color:var(--mute);margin:0 0 20px;max-width:68ch}
+.plan{display:grid;gap:6px;margin-bottom:10px}
+.row{display:grid;grid-template-columns:52px minmax(0,1fr);gap:10px;align-items:center;font-size:14px}
+.row b{font-weight:600;color:var(--mute);font-variant-numeric:tabular-nums}
+.row span{display:block;font-size:14px;margin-bottom:3px}
+.row span em{font-style:normal;color:var(--mute)}
+.bar{position:relative;height:10px;background:var(--sand);border-radius:5px}
+.bar i{position:absolute;top:0;bottom:0;border-radius:5px;background:var(--lapis)}
+.bar i.eat{background:var(--terra)}.bar i.free{background:#6b7a99}
+.note{font-size:13px;color:var(--mute)}
+.stop{display:grid;grid-template-columns:64px minmax(0,1fr);gap:16px;padding:26px 0;border-top:1px solid var(--line)}
+.num{width:52px;height:52px;border-radius:50%;background:var(--lapis);color:#fff;display:grid;place-items:center;font-weight:700;font-size:22px}
+.stop.done .num{background:var(--mute)}
+.meta{font-size:14px;color:var(--mute);margin:0 0 2px}
+.meta .must{color:var(--terra);font-weight:600}
+h3{font-size:22px;line-height:1.25;margin:0 0 8px}
+.one{font-weight:600;margin:0 0 10px;max-width:68ch}
+.stop p{max-width:68ch;margin:0 0 10px}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;margin-top:12px}
+.box{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.box h4{margin:0 0 6px;font-size:14px;color:var(--lapis)}
+:root[data-theme=dark] .box h4{color:#8fa6ec}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .box h4{color:#8fa6ec}}
+.box ul{margin:0;padding-left:18px;font-size:15px}
+.box li{margin:2px 0}
+.ask{font-size:15px;margin:0}
+label.chk{display:inline-flex;align-items:center;gap:8px;margin-top:12px;font-size:14px;cursor:pointer;min-height:44px}
+label.chk input{width:20px;height:20px;accent-color:var(--terra)}
+.lunch{background:var(--sand);border-radius:14px;padding:18px 20px;margin:8px 0 0}
+.lunch h3{margin-bottom:4px}
+.extra{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+.extra .box p{margin:4px 0 0;font-size:15px}
+.theme{background:var(--lap2);border-radius:14px;padding:18px 20px}
+.theme p{margin:0 0 8px;max-width:72ch}
+table{border-collapse:collapse;width:100%;font-size:15px}
+td,th{border-bottom:1px solid var(--line);padding:8px 6px;text-align:left;vertical-align:top}
+th{font-size:13px;color:var(--mute);font-weight:600}
+footer{padding:30px 0 50px;font-size:13px;color:var(--mute)}
+@media(max-width:760px){header .wrap{grid-template-columns:minmax(0,1fr)}.cols{grid-template-columns:minmax(0,1fr)}.stop{grid-template-columns:minmax(0,1fr);gap:8px}.num{width:42px;height:42px;font-size:18px}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:6em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:5.5em;margin-inline-start:-6em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header>
+<div class="wrap">
+<div>
+<a class="back" href="https://mkk4726.github.io">← mkk4726 pages</a>
+<h1>대영박물관,<br>다섯 시간 도슨트</h1>
+<p class="sub">12/16(수) 10:30–16:00. 1층에서 이집트·아시리아·그리스를 보고, 점심 뒤 위층을 한 바퀴 돌아 로마와 영국으로 끝낸다.</p>
+<ul class="arc"><li>메소포타미아</li><li>이집트</li><li>그리스</li><li>로마</li><li>영국</li></ul>
+<p class="facts">상설 무료 · 10:00–17:00 (마지막 입장 16:45) · 음식은 그레이트 코트·카페·앞마당만 · 플래시 없이 촬영 가능 · 밖에 나가면 재입장 보장 안 됨</p>
+</div>
+<div class="maps">
+<figure>
+<figcaption>1층 (Ground floor) · 오전 ①–④ · 개략도</figcaption>
+<svg viewBox="0 0 360 230" role="img" aria-label="1층 개략도: 가운데 그레이트 코트, 서쪽에 이집트 조각·아시리아·그리스 전시실">
+<g font-family="IBM Plex Sans KR,sans-serif" font-size="11" fill="#fff">
+<rect x="132" y="56" width="120" height="120" rx="6" fill="rgba(255,255,255,.14)"/>
+<circle cx="192" cy="116" r="30" fill="rgba(255,255,255,.18)"/>
+<text x="192" y="113" text-anchor="middle" font-size="10">열람실</text>
+<text x="192" y="126" text-anchor="middle" font-size="9" opacity=".8">그레이트 코트</text>
+<rect x="104" y="40" width="24" height="152" rx="4" fill="#e8dcc4" opacity=".9"/>
+<text x="116" y="116" text-anchor="middle" fill="#1f3a93" font-size="10" font-weight="700" transform="rotate(-90 116 116)">4 이집트 조각</text>
+<rect x="10" y="14" width="90" height="92" rx="6" fill="#e8dcc4" opacity=".75"/>
+<text x="55" y="56" text-anchor="middle" fill="#1f3a93" font-weight="700">6–10</text>
+<text x="55" y="71" text-anchor="middle" fill="#1f3a93" font-size="10">아시리아</text>
+<rect x="10" y="110" width="90" height="106" rx="6" fill="#e8dcc4" opacity=".75"/>
+<text x="55" y="152" text-anchor="middle" fill="#1f3a93" font-weight="700">11–23</text>
+<text x="55" y="167" text-anchor="middle" fill="#1f3a93" font-size="10">그리스</text>
+<text x="55" y="181" text-anchor="middle" fill="#1f3a93" font-size="9">18 파르테논</text>
+<rect x="132" y="12" width="120" height="38" rx="6" fill="rgba(255,255,255,.1)"/>
+<text x="192" y="35" text-anchor="middle" font-size="10">24 모아이</text>
+<rect x="258" y="40" width="92" height="152" rx="6" fill="rgba(255,255,255,.1)"/>
+<text x="304" y="112" text-anchor="middle" font-size="10">1 계몽주의</text>
+<text x="304" y="126" text-anchor="middle" font-size="9" opacity=".8">로제타 복제품</text>
+<path d="M192 222 L192 182" stroke="#fff" stroke-width="1.5" marker-end="url(#ar)"/>
+<text x="200" y="218" font-size="10">정문</text>
+<defs><marker id="ar" viewBox="0 0 8 8" refX="4" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L8 4L0 8z" fill="#fff"/></marker></defs>
+<g font-weight="700" font-size="11">
+<circle cx="160" cy="80" r="10" fill="#c8553d"/><text x="160" y="84" text-anchor="middle">1</text>
+<circle cx="116" cy="54" r="10" fill="#c8553d"/><text x="116" y="58" text-anchor="middle">2</text>
+<circle cx="86" cy="28" r="10" fill="#c8553d"/><text x="86" y="32" text-anchor="middle">3</text>
+<circle cx="24" cy="196" r="10" fill="#c8553d"/><text x="24" y="200" text-anchor="middle">4</text>
+</g>
+</g>
+</svg>
+</figure>
+<figure>
+<figcaption>위층 (Upper floors) · 오후 ⑤–⑧ · 개략도</figcaption>
+<svg viewBox="0 0 360 200" role="img" aria-label="위층 개략도: 서쪽 로마와 이집트, 북쪽 메소포타미아, 동쪽 영국과 유럽">
+<g font-family="IBM Plex Sans KR,sans-serif" font-size="11" fill="#fff">
+<rect x="132" y="50" width="120" height="110" rx="6" fill="rgba(255,255,255,.08)" stroke="rgba(255,255,255,.25)" stroke-dasharray="3 3"/>
+<text x="192" y="110" text-anchor="middle" font-size="9" opacity=".7">그레이트 코트 지붕</text>
+<rect x="10" y="10" width="116" height="80" rx="6" fill="#e8dcc4" opacity=".75"/>
+<text x="68" y="46" text-anchor="middle" fill="#1f3a93" font-weight="700">61–64</text>
+<text x="68" y="61" text-anchor="middle" fill="#1f3a93" font-size="10">이집트 미라·벽화</text>
+<rect x="10" y="96" width="116" height="94" rx="6" fill="#e8dcc4" opacity=".75"/>
+<text x="68" y="138" text-anchor="middle" fill="#1f3a93" font-weight="700">69–73</text>
+<text x="68" y="153" text-anchor="middle" fill="#1f3a93" font-size="10">그리스·로마 (70)</text>
+<rect x="132" y="6" width="120" height="40" rx="6" fill="#e8dcc4" opacity=".75"/>
+<text x="192" y="24" text-anchor="middle" fill="#1f3a93" font-weight="700">52–56</text>
+<text x="192" y="38" text-anchor="middle" fill="#1f3a93" font-size="10">메소포타미아·이란</text>
+<rect x="258" y="10" width="92" height="180" rx="6" fill="#e8dcc4" opacity=".75"/>
+<text x="304" y="92" text-anchor="middle" fill="#1f3a93" font-weight="700">40·41·49</text>
+<text x="304" y="107" text-anchor="middle" fill="#1f3a93" font-size="10">영국·유럽</text>
+<g font-weight="700" font-size="11">
+<circle cx="112" cy="178" r="10" fill="#c8553d"/><text x="112" y="182" text-anchor="middle">5</text>
+<circle cx="112" cy="22" r="10" fill="#c8553d"/><text x="112" y="26" text-anchor="middle">6</text>
+<circle cx="240" cy="26" r="10" fill="#c8553d"/><text x="240" y="30" text-anchor="middle">7</text>
+<circle cx="272" cy="176" r="10" fill="#c8553d"/><text x="272" y="180" text-anchor="middle">8</text>
+</g>
+<path d="M112 166 L112 36 M124 22 L228 26 M252 30 L272 162" stroke="#fff" stroke-width="1.2" stroke-dasharray="4 4" fill="none" opacity=".7"/>
+</g>
+</svg>
+</figure>
+</div>
+</div>
+</header>
+
+<nav><div class="scroll">
+<a href="#plan">시간표</a><a href="#ground">1층 오전</a><a href="#lunch">점심</a><a href="#upper">위층 오후</a><a href="#extra">여유 시간</a><a href="#whose">누구의 것인가</a><a href="#tips">알아둘 것</a>
+</div></nav>
+
+<main class="wrap">
+<section id="plan">
+<h2>5시간 반을 이렇게 나눈다</h2>
+<p class="lede">1층 서쪽을 먼저 보고(사람이 몰리기 전에 로제타 스톤부터), 점심 뒤 위층을 서쪽 → 북쪽 → 동쪽 순서로 한 바퀴 돈다. 문명 순서와는 조금 다르지만 걷는 길이 가장 짧다.</p>
+<div class="plan" id="bars"></div>
+<p class="note">늦어지면 ⑦의 키루스 실린더와 ⑧의 로마 영국(49번 방)부터 뺀다. 16:00에는 코벤트 가든으로 출발한다.</p>
+</section>
+
+<section id="ground">
+<h2>1층 오전 · 돌에 새긴 제국들</h2>
+<p class="lede">이집트와 아시리아는 왕의 힘을 거대한 돌로 보여 줬다. 그리스는 같은 돌로 사람의 몸을 아름답게 만들었다. 오전은 그 차이를 보는 시간이다.</p>
+<div id="stops-g"></div>
+</section>
+
+<section id="lunch">
+<div class="lunch">
+<h3>12:40 점심 · 그레이트 코트</h3>
+<p>사 온 밀딜은 그레이트 코트 벤치나 정문 앞마당에서 먹는다. 전시실 안에서는 못 먹고, 건물 밖으로 나가면 같은 표로 다시 들어온다는 보장이 없다. 먹으면서 고개를 들어 지붕을 본다. 유리판이 하나도 같은 모양이 없다.</p>
+</div>
+</section>
+
+<section id="upper">
+<h2>위층 오후 · 사람이 살고 죽은 이야기</h2>
+<p class="lede">오전이 왕의 기념비였다면 오후는 생활이다. 미라, 보드게임, 생일 초대장, 체스 말. 크기는 작아지고 이야기는 가까워진다.</p>
+<div id="stops-u"></div>
+</section>
+
+<section id="extra">
+<h2>여유 시간 · 15:40–16:00에 하나만</h2>
+<p class="lede">시간이 남으면 아래에서 하나를 고른다. 남지 않으면 그냥 나간다.</p>
+<div class="extra" id="extras"></div>
+</section>
+
+<section id="whose">
+<h2>보는 내내 따라오는 질문: 누구의 것인가</h2>
+<div class="theme">
+<p>오늘 보는 대표작 상당수는 원래 나라가 돌려 달라고 요구하고 있다. 그리스는 파르테논 조각을, 이집트 쪽에서는 로제타 스톤을, 칠레 이스터섬(라파 누이) 사람들은 모아이를 요구한다.</p>
+<p>박물관의 입장은 "세계 문화를 한곳에서 비교해 보는 박물관"이라는 것이고, 반대쪽은 "식민 시대에 가져간 물건"이라고 본다. 각 작품 설명판에 어떻게 영국에 왔는지(acquired, excavated, purchased)가 적혀 있으니 하나씩 읽어 보면 오늘 하루가 이 질문에 대한 내 답을 만드는 시간이 된다.</p>
+</div>
+</section>
+
+<section id="tips">
+<h2>알아둘 것</h2>
+<table class="stack">
+<thead><tr><th>항목</th><th>내용</th></tr></thead>
+<tbody>
+<tr><td>입구</td><td>정문(Great Russell St)에서 가방 검사. 큰 캐리어는 못 들어간다. 무료 시간표 티켓이 있으면 줄이 짧다.</td></tr>
+<tr><td>지도</td><td>방 번호는 박물관 공식 지도 기준. 전시실이 공사나 대여로 닫히거나 작품이 옮겨질 수 있으니 입구 안내판이나 공식 사이트 지도로 확인한다.</td></tr>
+<tr><td>사진</td><td>상설 전시는 플래시 없이 가능. 삼각대·셀카봉 금지. 특별전과 금지 표시가 있는 곳은 따른다.</td></tr>
+<tr><td>화장실·쉬기</td><td>그레이트 코트 주변과 각 층 계단 근처. 위층에서 다리가 아프면 그레이트 코트로 내려와 앉는다.</td></tr>
+<tr><td>그다음</td><td>16:00 남쪽으로 걸어서 코벤트 가든 → 18:45 라이시엄(라이언 킹 19:30).</td></tr>
+</tbody>
+</table>
+</section>
+</main>
+
+<footer class="wrap">
+작품 설명은 대영박물관 공식 소개와 일반 미술사 자료를 바탕으로 정리했다. 방 번호와 전시 상태는 바뀔 수 있다. 공식: <a href="https://www.britishmuseum.org/visit">britishmuseum.org/visit</a>
+</footer>
+
+<script>
+{
+const PLAN=[
+ ["10:30",0,10,"① 그레이트 코트",""],
+ ["10:40",10,35,"② 로제타 스톤·람세스 2세",""],
+ ["11:15",45,40,"③ 아시리아",""],
+ ["11:55",85,45,"④ 그리스·파르테논",""],
+ ["12:40",130,40,"점심","eat"],
+ ["13:20",170,25,"⑤ 로마 제국",""],
+ ["13:45",195,40,"⑥ 이집트 미라·벽화",""],
+ ["14:25",235,35,"⑦ 우르·홍수 토판",""],
+ ["15:00",270,40,"⑧ 서튼 후·루이스 체스맨",""],
+ ["15:40",310,20,"여유 하나","free"]
+];
+const T=330;
+document.getElementById('bars').innerHTML=PLAN.map(p=>`<div class="row"><b>${p[0]}</b><div><span>${p[3]} <em>${p[2]}분</em></span><div class="bar"><i class="${p[4]}" style="left:${p[1]/T*100}%;width:${p[2]/T*100}%"></i></div></div></div>`).join('');
+
+const STOPS=[
+{n:1,f:"g",time:"10:30 · 10분",room:"그레이트 코트 · 1층 가운데",must:1,
+ title:"그레이트 코트와 둥근 열람실",
+ one:"박물관의 거실. 오늘 몇 번이고 돌아올 출발점이다.",
+ story:["원래 이 마당은 사방이 건물에 막힌 빈 안뜰이었고, 가운데 둥근 열람실(1857)은 대영도서관의 독서실이었다. 카를 마르크스가 여기 앉아 『자본론』을 쓸 자료를 찾았고, 레닌과 코난 도일도 이용자 명부에 이름이 있다.","도서관이 1990년대 말 세인트 판크라스로 이사하자 노먼 포스터가 안뜰 전체에 유리 지붕을 씌워 2000년에 지금의 광장을 만들었다. 유럽에서 가장 큰 지붕 덮인 광장으로 꼽힌다."],
+ look:["지붕 유리판의 삼각형 모양이 전부 다르다(곡면을 덮으려고)","열람실 벽을 둘러싼 계단 — 위층 갈 때 쓰는 길","화장실·안내데스크·카페 위치를 여기서 한 번 봐 둔다"],
+ ask:"열람실은 보통 닫혀 있다. 열려 있으면 들어가 볼 것."},
+{n:2,f:"g",time:"10:40 · 35분",room:"4번 방 · 이집트 조각",must:1,
+ title:"로제타 스톤과 젊은 멤논(람세스 2세)",
+ one:"한 장의 돌이 3천 년 동안 닫혀 있던 이집트어를 열었다.",
+ story:["기원전 196년, 멤피스의 사제들이 어린 왕 프톨레마이오스 5세를 기리는 칙령을 새겼다. 같은 내용을 세 가지로 적었다는 게 핵심이다. 맨 위는 신전용 상형문자, 가운데는 일상용 민중문자(데모틱), 아래는 당시 지배층의 언어인 그리스어.","1799년 나폴레옹 원정군 병사가 나일 삼각주 라시드(로제타)에서 찾았고, 1801년 프랑스가 영국에 지면서 런던으로 왔다. 그리스어는 읽을 수 있었으니 그걸 열쇠로 영국의 토머스 영이 실마리를 찾고 프랑스의 샹폴리옹이 1822년 해독을 완성했다. 상형문자가 그림이 아니라 소리도 적는 글자라는 걸 밝힌 순간이다.","바로 옆 거대한 두상이 람세스 2세(젊은 멤논)다. 약 7톤. 1816년 탐험가 벨초니가 테베의 신전에서 끌어냈고, 이 소식이 셸리의 시 「오지만디아스」(권력의 허무)에 영감을 줬다고 알려져 있다."],
+ look:["돌의 세 띠 — 위는 깨져서 짧고, 아래 그리스어가 가장 길다","상형문자 속 타원형 테두리(카르투슈) — 왕의 이름이 여기 들어 있어 해독의 첫 단서가 됐다","람세스 상 오른쪽 가슴의 구멍 — 프랑스군이 옮기려다 뚫었다는 이야기가 있다"],
+ ask:"사람이 몰리면 먼저 람세스를 보고 돌아온다. 만질 수 있는 복제품은 1번 방(계몽주의 갤러리)에 있다."},
+{n:3,f:"g",time:"11:15 · 40분",room:"6–10번 방 · 아시리아",must:1,
+ title:"라마수, 사자 사냥, 라키시 포위",
+ one:"벽 전체가 왕의 선전 포스터였다.",
+ story:["아시리아(지금의 이라크 북부)는 기원전 9–7세기 중동을 지배한 제국이다. 왕궁 문에는 라마수가 섰다. 사람 머리(지혜), 황소나 사자의 몸(힘), 독수리 날개(속도)를 합친 수호신이다.","10번 방의 사자 사냥 부조는 니네베 궁전에서 왔다(기원전 645년쯤). 사냥은 오락이 아니라 의식이었다. 우리에서 풀어 준 사자를 왕이 직접 죽이며 '왕이 혼돈에서 나라를 지킨다'는 걸 보여 줬다. 그런데 조각가는 화살을 맞고 뒷다리를 끌며 울부짖는 암사자를 너무 생생하게 새겨, 3천 년 뒤 우리는 왕보다 사자에게 마음이 간다.","같은 구역의 라키시 부조는 기원전 701년 산헤립 왕이 유다 왕국의 도시 라키시를 함락한 장면이다. 구약 성경 열왕기에도 나오는 사건이라 성경과 고고학이 만나는 자리로 유명하다."],
+ look:["라마수의 다리를 세어 본다 — 다섯 개. 정면에선 서 있고, 옆에선 걷는다","다리 사이 빈 곳에 새긴 쐐기문자 — 왕의 업적 자랑","죽어 가는 암사자, 화살 맞고 피를 토하는 사자","라키시 부조에서 끌려가는 포로 가족과 짐수레"],
+ ask:"왕은 어느 장면에서나 다른 사람보다 크다. 크기로 계급을 보여 주는 방식을 이집트와 비교해 본다."},
+{n:4,f:"g",time:"11:55 · 45분",room:"17–19번 방 (+21번) · 그리스",must:1,
+ title:"파르테논 조각, 카리아티드, 네레이드 기념물",
+ one:"사람의 몸이 이렇게 아름다울 수 있다는 걸 처음 돌로 증명한 곳.",
+ story:["18번 방은 아테네 아크로폴리스의 파르테논 신전(기원전 447–432년)을 장식하던 조각이다. 조각가 페이디아스가 총감독했다. 벽 둘레의 긴 띠(프리즈)는 아테나 여신의 축제 행렬, 네모난 판(메토프)은 인간 라피타이족과 반인반마 켄타우로스의 싸움, 양 끝 삼각 지붕(페디먼트)은 신들의 탄생 이야기다.","1801–1812년 영국 대사 엘긴 경이 오스만 제국 허가를 근거로 떼어 왔고, 1816년 영국 정부가 사들였다. 그리스는 지금도 반환을 요구하며, 아테네 아크로폴리스 박물관은 일부러 빈자리를 남겨 두고 있다.","19번 방에는 에렉테이온 신전에서 기둥 대신 지붕을 받치던 여인상(카리아티드) 여섯 중 하나가 있다. 나머지 다섯은 아테네에 있다. 17번 방의 네레이드 기념물은 지금 튀르키예 남부 크산토스의 무덤인데, 신전 모양을 그대로 본떴다."],
+ look:["동쪽 페디먼트 끝의 달의 여신 셀레네의 말 머리 — 밤새 달려 지친 콧구멍과 핏줄","프리즈 기마 행렬에서 말 다리가 겹쳐 보이는 깊이 — 두께 몇 cm 안에서 만든 원근","메토프에서 켄타우로스가 이기는 판과 지는 판","옷 주름이 몸에 젖은 듯 달라붙는 표현(네레이드)"],
+ ask:"시간이 남으면 21번 방, 세계 7대 불가사의였던 할리카르나소스의 마우솔로스 무덤. '마우솔레움(영묘)'이란 말이 여기서 나왔다."},
+{n:5,f:"u",time:"13:20 · 25분",room:"70번 방 · 로마 제국",must:0,
+ title:"포틀랜드 꽃병과 메로에의 아우구스투스",
+ one:"로마의 사치와, 로마에 맞선 사람들의 복수.",
+ story:["포틀랜드 꽃병(서기 1–25년쯤)은 짙은 남색 유리 위에 흰 유리를 덧씌운 뒤 깎아 그림을 낸 카메오 유리다. 1845년 술 취한 관람객이 깨뜨려 수백 조각이 났고, 지금 것은 세 번째 복원이다. 18세기 웨지우드가 이걸 본떠 만든 도자기가 영국 공예의 상징이 됐다.","청동 아우구스투스 두상은 지금 수단 땅의 메로에에서 나왔다. 쿠시 왕국 군대가 로마령 이집트를 습격해 황제상의 머리를 떼어 와, 신전 계단 밑에 묻었다. 드나드는 사람마다 로마 황제를 밟고 지나가게 한 것이다. 덕분에 땅속에서 눈의 유리 상감까지 남았다."],
+ look:["꽃병 표면의 흰 인물들이 얼마나 얇은지","아우구스투스의 눈 — 2천 년 전 그대로의 상감","방 전체에서 '황제의 얼굴'이 몇 번 나오는지"],
+ ask:"늦어졌으면 여기는 건너뛰고 ⑥으로 간다."},
+{n:6,f:"u",time:"13:45 · 40분",room:"61–64번 방 · 이집트 미라·벽화",must:1,
+ title:"네바문 무덤 벽화, 미라, 게벨레인 맨",
+ one:"이집트인에게 죽음은 끝이 아니라 이사였다.",
+ story:["61번 방의 네바문 벽화(기원전 1350년쯤)는 테베의 한 서기관 무덤에서 왔다. 습지에서 새를 사냥하는 장면, 정원 연못, 악사와 무희가 있는 잔치. 사후 세계에서도 이렇게 살고 싶다는 소원을 그렸다. 색이 지금도 선명하다.","62–63번 방의 미라는 몸을 영원히 보존해 영혼이 돌아올 집으로 남기려는 기술이다. 장기를 꺼내 따로 단지에 담고, 소금(나트론)으로 말려 붕대로 감았다. 고양이·악어 같은 동물 미라는 신에게 바친 제물이다.","64번 방의 게벨레인 맨은 기원전 3500년쯤, 미라 기술이 생기기도 전 사람이다. 뜨거운 모래가 몸을 자연스럽게 말렸다. CT 촬영으로 등에 찔린 상처가 발견돼, 5천5백 년 된 살인 사건의 피해자로 밝혀졌다."],
+ look:["네바문 사냥 장면의 고양이 — 새를 물고 있다","사람은 얼굴은 옆, 눈은 정면, 어깨는 정면 — 이집트식 '가장 잘 보이는 각도'","관 뚜껑 안쪽·바닥에 그린 신과 주문","게벨레인 맨의 웅크린 자세"],
+ ask:"미라 방은 오후에 붐빈다. 사람에 떠밀리면 네바문 벽화(61)에서 오래 머무는 게 낫다."},
+{n:7,f:"u",time:"14:25 · 35분",room:"56·55번 방 (+52번) · 메소포타미아",must:1,
+ title:"우르의 깃발, 우르의 게임, 홍수 토판",
+ one:"도시, 글자, 그리고 노아보다 먼저 쓰인 홍수 이야기.",
+ story:["두 강(티그리스·유프라테스) 사이에서 사람들은 처음으로 떠돌이 생활을 접고 농사를 지으며 도시를 만들었다. 56번 방의 유물은 그 도시 중 하나인 우르의 왕실 묘지(기원전 2600년쯤)에서 1920년대 레너드 울리가 발굴했다.","우르의 깃발은 나무 상자에 조개·청금석·붉은 돌을 박은 것이다. 한 면은 전쟁(전차와 포로), 다른 면은 평화(공물 행렬과 잔치). 정확한 용도는 아직 모른다. 옆의 우르 왕실 게임은 4,500년 된 보드게임인데, 훨씬 뒤에 쓰인 점토판에서 규칙을 찾아내 지금 다시 둘 수 있다.","55번 방의 홍수 토판은 니네베의 아슈르바니팔 도서관에서 나온 『길가메시 서사시』 11번째 판이다. 1872년 박물관 직원 조지 스미스가 여기서 신이 홍수를 내리고, 배를 만들고, 새를 날려 땅을 찾는 이야기를 읽어 내고는 너무 흥분해 옷을 벗기 시작했다는 일화가 있다. 성경 노아 이야기보다 오래된 판본이다."],
+ look:["우르의 깃발 평화 면 맨 위, 다른 사람보다 크게 그린 왕","우르의 게임 판의 꽃무늬 칸 — 한 번 더 던지는 칸","수풀 속 숫양 — 금박 얼굴, 청금석 뿔","홍수 토판의 쐐기문자 — 손톱만 한 글자가 빽빽하다"],
+ ask:"여유 있으면 52번 방 키루스 실린더(기원전 539년). 바빌론을 정복한 페르시아 왕이 포로를 고향으로 돌려보냈다는 내용이라 '최초의 인권 선언'이라 불리기도 한다(과장이라는 반론도 있다)."},
+{n:8,f:"u",time:"15:00 · 40분",room:"49 → 41 → 40번 방 · 영국과 유럽",must:1,
+ title:"빈돌란다 생일 초대장, 서튼 후 투구, 루이스 체스맨",
+ one:"오늘 본 로마와 이집트가 이 섬에서 어떻게 이어졌는지.",
+ story:["49번 방(로마 영국)의 빈돌란다 서판은 하드리아누스 방벽 근처 요새에서 나온 나무 편지다. 그중 하나는 서기 100년쯤 지휘관 부인 클라우디아 세베라가 친구에게 보낸 생일 초대장인데, 끝인사를 본인이 직접 써서 라틴어로 쓰인 가장 오래된 여성의 손글씨로 꼽힌다.","41번 방의 서튼 후 투구는 1939년 영국 서퍽의 한 농장 언덕에서 나온 앵글로색슨 배 무덤 유물이다. 27m 배를 통째로 묻었고, 7세기 이스트앵글리아의 왕 레드왈드일 가능성이 크다. 땅 주인 이디스 프리티와 발굴자 배질 브라운 이야기는 영화 〈더 디그〉(2021)로 만들어졌다.","40번 방의 루이스 체스맨은 1831년 스코틀랜드 루이스섬 해변에서 발견된 12세기 체스 말이다. 바다코끼리 엄니로 만들었고, 노르웨이에서 만든 것으로 본다. 영화 〈해리 포터와 마법사의 돌〉의 마법사 체스가 이 말들을 본떴다."],
+ look:["체스 룩(성) 자리의 병사 — 방패를 이로 물어뜯는 광전사(베르세르크)","볼에 손을 괸 왕비의 걱정스러운 표정","서튼 후 투구 얼굴 가리개 — 눈썹·코·콧수염이 날개 편 새 모양","같은 방 금 허리띠 버클의 얽힌 동물 무늬"],
+ ask:"체스맨은 해리포터 여행의 연결고리다. 사진 한 장 남길 것. 82점이 여기, 11점은 에든버러에 있다."}
+];
+const EXTRAS=[
+ ["67번 방 · 한국관","한국국제교류재단 갤러리. 한국 장인이 지은 사랑방이 전시실 안에 있고, 달항아리 같은 조선 백자가 나온다(전시 교체 가능). 런던에서 우리 것을 어떻게 소개하는지 보는 재미."],
+ ["24번 방 · 모아이 호아 하카나나이아","라파 누이(이스터섬)의 현무암 석상. 1868년 영국 군함이 가져왔다. 등 뒤의 새사람(버드맨) 신앙 조각을 꼭 돌아가서 본다. 섬 주민들이 반환을 요구 중."],
+ ["1번 방 · 계몽주의 갤러리","18세기 박물관이 처음 생겼을 때의 진열 방식을 재현한 방. 로제타 스톤 복제품을 손으로 만져 볼 수 있다. 정문 쪽이라 나가기 직전에 들르기 좋다."]
+];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let seen={};try{seen=JSON.parse(localStorage.getItem('bm-seen')||'{}')}catch(e){}
+const card=s=>`<article class="stop${seen[s.n]?' done':''}" id="s${s.n}">
+<div class="num">${s.n}</div>
+<div>
+<p class="meta">${s.time} · ${s.room}${s.must?' · <span class="must">꼭</span>':''}</p>
+<h3>${s.title}</h3>
+<p class="one">${s.one}</p>
+${s.story.map(p=>`<p>${p}</p>`).join('')}
+<div class="cols">
+<div class="box"><h4>찾아볼 것</h4><ul>${s.look.map(l=>`<li>${l}</li>`).join('')}</ul></div>
+<div class="box"><h4>한 가지 더</h4><p class="ask">${s.ask}</p></div>
+</div>
+<label class="chk"><input type="checkbox" data-n="${s.n}"${seen[s.n]?' checked':''}> 봤다</label>
+</div></article>`;
+document.getElementById('stops-g').innerHTML=STOPS.filter(s=>s.f==='g').map(card).join('');
+document.getElementById('stops-u').innerHTML=STOPS.filter(s=>s.f==='u').map(card).join('');
+document.getElementById('extras').innerHTML=EXTRAS.map(e=>`<div class="box"><h4>${e[0]}</h4><p>${e[1]}</p></div>`).join('');
+document.addEventListener('change',ev=>{
+ const t=ev.target;if(!t.matches('input[data-n]'))return;
+ seen[t.dataset.n]=t.checked;t.closest('.stop').classList.toggle('done',t.checked);
+ try{localStorage.setItem('bm-seen',JSON.stringify(seen))}catch(e){}
+});
+}
+</script>
+</body>
+</html>
