@@ -22,7 +22,7 @@
 | 주소 | 내용 | vault 원본 |
 | --- | --- | --- |
 | `/trips/uk-2026/` | 영국여행 일정표 (날짜 누르면 시간표 · 동선 지도) | `Development/여행/영국여행/일정/` |
-| `/trips/uk-2026/british-museum/` | 대영박물관 셀프 도슨트 (시간표 · 층별 개략도 · 작품 이야기) | `Development/여행/영국여행/박물관/대영박물관 도슨트/index.html` |
+| `/trips/uk-2026/british-museum/` | 대영박물관 셀프 도슨트 (시간표 · 층별 개략도 · 작품 이야기 · 작품 사진) | `Development/여행/영국여행/박물관/대영박물관 도슨트/` (`src.html` + `img/` → `build.py`로 만든 `index.html`) |
 | `/trips/cambodia-2026/` | 캄보디아 의료봉사 일정표 (뽀삿 진료 · 프놈펜) | `Development/여행/캄보디아 의료봉사/일정/` |
 | `/trips/gongju-2026/` | 공주여행 일정표 (1박 2일, 날씨 반영) | `Development/여행/공주여행/` |
 | `/study/english/` | English 허브 (아래 두 페이지로 가는 카드) | — |
