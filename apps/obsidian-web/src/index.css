@@ -716,3 +716,15 @@ body,
   border-top: 1px solid var(--border);
   margin: 1.25rem 0;
 }
+
+.vp-mermaid svg,
+.cm-lp-mermaid-embed svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+}
+
+.obsidian-cm-host .cm-lp-mermaid-embed {
+  margin: 0.55rem 0;
+}

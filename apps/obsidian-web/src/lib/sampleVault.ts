@@ -26,7 +26,7 @@ export function buildSampleVault(): {
     )
     .replace(
       '## 잡다한 기록들\n\n\n',
-      '## 잡다한 기록들\n\n- 09:30 샘플 모드에서는 모든 편집·체크박스·Quick Log를 자유롭게 체험할 수 있습니다.\n- 14:10 Cursor 앱 시크릿에 `OBSIDIAN_VAULT_TOKEN`을 등록하면 모든 기기에서 자동 연결됩니다.\n\n',
+      '## 잡다한 기록들\n\n- 09:30 샘플 모드에서는 모든 편집·체크박스·Quick Log를 자유롭게 체험할 수 있습니다.\n- 14:10 Cursor 앱 시크릿에 `OBSIDIAN_VAULT_TOKEN`을 등록하면 모든 기기에서 자동 연결됩니다.\n\n```mermaid\nflowchart LR\n  아침[아침 다짐] --> 할일[오늘 할 일]\n  할일 --> 회고[저녁 회고]\n```\n\n> [!tip]- 샘플에서 확인할 것\n> 접이식 콜아웃과 **Mermaid** 다이어그램이 읽기 화면과 Live Preview에서 그려집니다.\n\n',
     );
 
   const files: Record<string, string> = {
@@ -194,6 +194,105 @@ tags: ["영국여행", "준비"]
 - [ ] 영국 G타입 어댑터
 - [ ] 보조배터리 & C to C 케이블
 - [ ] eSIM 설치 완료 → [[Development/여행/영국여행/예약/eSIM|eSIM 노트]]
+`,
+
+    '일상과 목표/목표.base': `filters:
+  and:
+    - file.inFolder("일상과 목표/목표")
+    - file.ext == "md"
+    - 유형 == "목표"
+formulas:
+  북극성이름: if(list(note.북극성).length == 0, "", list(note.북극성).map(value.asFile().basename).join(" · "))
+views:
+  - type: northstar-gantt
+    name: 오늘 걸린 목표
+    filters:
+      and:
+        - 상태 != "Fail"
+    range: 1m
+    showDone: true
+    showTasks: true
+    focus: true
+  - type: table
+    name: 진행 현황
+    order:
+      - file.name
+      - 상태
+      - formula.북극성이름
+      - 마감일
+`,
+
+    '일상과 목표/할 일/날짜별 할 일.base': `filters:
+  and:
+    - file.inFolder("일상과 목표/할 일")
+    - file.ext == "md"
+    - file.name != "가이드"
+formulas:
+  시간표시: if(note.우선순위, "P" + note.우선순위, "") + if(note.할당시간, "  ⏱ " + note.할당시간 + "분", "")
+  목표이름: list(note.목표).map(value.asFile().basename).join(" · ")
+  북극성표시: list(note.북극성).map(value.asFile().basename).join(" · ")
+views:
+  - type: board-view
+    name: 북극성별 보드
+    filters:
+      and:
+        - if(날짜.isType("date"), 날짜, date(날짜.toString())).format("YYYY-MM-DD") == if(this.날짜.isType("date"), this.날짜, date(this.날짜.toString())).format("YYYY-MM-DD")
+    order:
+      - file.name
+      - formula.시간표시
+      - formula.목표이름
+    sort:
+      - property: 우선순위
+        direction: ASC
+    groupProperty: note.상태
+    subGroupProperty: note.북극성
+    columnOrder:
+      - Not Started
+      - In Progress
+      - Done
+    hideEmptySubGroups: true
+`,
+
+    '일상과 목표/목표/영국여행.md': `---
+유형: 목표
+상태: In Progress
+우선순위: "0"
+시작일: 2026-12-01
+마감일: 2026-12-22
+측정방식: 단계
+목표치: 5
+달성치: 2
+단위: 단계
+북극성:
+  - "[[일상과 목표/북극성/Enriching the mind|Enriching the mind]]"
+tags:
+  - 목표
+---
+
+# 영국여행
+
+샘플 목표입니다. 하루기록의 **오늘 걸린 목표** 간트에 연결됩니다.
+`,
+
+    '일상과 목표/목표/아침저녁 일기.md': `---
+유형: 목표
+상태: In Progress
+우선순위: "1"
+시작일: 2026-12-01
+마감일: 2026-12-31
+측정방식: 루틴
+목표치: 30
+달성치: 12
+단위: 회
+북극성:
+  - "[[일상과 목표/북극성/Atomic Habits|Atomic Habits]]"
+tags:
+  - 목표
+---
+
+# 아침저녁 일기
+
+샘플 루틴 목표입니다.
 `,
 
     'Development/여행/영국여행/예약/eSIM.md': `---

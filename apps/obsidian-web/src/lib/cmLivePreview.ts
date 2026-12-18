@@ -12,6 +12,7 @@ import {
   findMarkdownTableBlocks,
   type ParsedMarkdownTable,
 } from './markdownTable';
+import { findMermaidBlocks } from './mermaidBlocks';
 
 export interface BaseEmbedMountInfo {
   id: string;
@@ -20,10 +21,18 @@ export interface BaseEmbedMountInfo {
   subpath?: string;
 }
 
+export interface MermaidMountInfo {
+  id: string;
+  el: HTMLElement;
+  code: string;
+}
+
 export interface LivePreviewCallbacks {
   onWikilinkClick: (targetPath: string, newTab: boolean) => void;
   onMountBaseEmbed?: (info: BaseEmbedMountInfo) => void;
   onUnmountBaseEmbed?: (id: string) => void;
+  onMountMermaid?: (info: MermaidMountInfo) => void;
+  onUnmountMermaid?: (id: string) => void;
 }
 
 class CheckboxWidget extends WidgetType {
@@ -189,6 +198,20 @@ function buildLivePreviewDecorations(
     }
   }
 
+  const mermaidBlocks = findMermaidBlocks(doc.lines, (ln) => doc.line(ln).text);
+  const hiddenMermaidLines = new Set<number>();
+  for (const block of mermaidBlocks) {
+    let cursorInside = false;
+    for (const activeLn of activeLines) {
+      if (activeLn >= block.startLine && activeLn <= block.endLine) {
+        cursorInside = true;
+        break;
+      }
+    }
+    if (cursorInside) continue;
+    for (let ln = block.startLine; ln <= block.endLine; ln++) hiddenMermaidLines.add(ln);
+  }
+
   const decos: RawDeco[] = [];
   let inCodeFence = false;
 
@@ -206,6 +229,11 @@ function buildLivePreviewDecorations(
     for (let ln = firstLineNum; ln <= lastLineNum; ln++) {
       const line = doc.line(ln);
       const text = line.text;
+
+      if (hiddenMermaidLines.has(ln)) {
+        if (/^\s*```/.test(text)) inCodeFence = !inCodeFence;
+        continue;
+      }
 
       if (/^\s*```/.test(text)) {
         inCodeFence = !inCodeFence;
@@ -279,7 +307,7 @@ function buildLivePreviewDecorations(
       // Blockquote & Callouts
       const quoteMatch = text.match(/^(\s*>\s?)/);
       if (quoteMatch) {
-        const isCalloutHeader = /^\s*>\s*\[!\w+\]/i.test(text);
+        const isCalloutHeader = /^\s*>\s*\[![\w-]+\][+-]?/i.test(text);
         decos.push({
           from: line.from,
           to: line.from,
@@ -566,6 +594,44 @@ class BaseEmbedWidget extends WidgetType {
   }
 }
 
+class MermaidEmbedWidget extends WidgetType {
+  private readonly portalId: string;
+
+  constructor(
+    private readonly code: string,
+    private readonly startLine: number,
+    private readonly onMount?: (info: MermaidMountInfo) => void,
+    private readonly onUnmount?: (id: string) => void,
+  ) {
+    super();
+    this.portalId = `mermaid-${this.startLine}-${this.code.length}`;
+  }
+
+  eq(other: MermaidEmbedWidget): boolean {
+    return this.code === other.code && this.startLine === other.startLine;
+  }
+
+  toDOM(): HTMLElement {
+    const wrap = document.createElement('div');
+    wrap.className = 'cm-lp-mermaid-embed';
+    wrap.setAttribute('contenteditable', 'false');
+    this.onMount?.({
+      id: this.portalId,
+      el: wrap,
+      code: this.code,
+    });
+    return wrap;
+  }
+
+  destroy(): void {
+    this.onUnmount?.(this.portalId);
+  }
+
+  ignoreEvent(): boolean {
+    return true;
+  }
+}
+
 const STANDALONE_BASE_EMBED_RE = /^\s*!\[\[([^\]]+\.base(?:#[^\]|]+)?(?:\|[^\]]+)?)\]\]\s*$/;
 
 const TABLE_CELL_INLINE_RE =
@@ -800,7 +866,33 @@ function buildBlockWidgetDecorations(
     });
   }
 
-  // 2. GFM Markdown table blocks
+  // 2. Mermaid diagram fences
+  const mermaidBlocks = findMermaidBlocks(doc.lines, (ln) => doc.line(ln).text);
+  for (const block of mermaidBlocks) {
+    let cursorInside = false;
+    for (const activeLn of activeLines) {
+      if (activeLn >= block.startLine && activeLn <= block.endLine) {
+        cursorInside = true;
+        break;
+      }
+    }
+    if (cursorInside) continue;
+    widgets.push({
+      from: doc.line(block.startLine).from,
+      to: doc.line(block.endLine).to,
+      deco: Decoration.replace({
+        widget: new MermaidEmbedWidget(
+          block.code,
+          block.startLine,
+          callbacks.onMountMermaid,
+          callbacks.onUnmountMermaid,
+        ),
+        block: true,
+      }),
+    });
+  }
+
+  // 3. GFM Markdown table blocks
   const tables = findMarkdownTableBlocks(doc.lines, (ln) => doc.line(ln).text);
   for (const tbl of tables) {
     let cursorInside = false;
@@ -843,12 +935,18 @@ export function createLivePreviewExtension(callbacks: LivePreviewCallbacks): Ext
     update(prev, tr) {
       const state = tr.state;
       const touchesBlockLine = (s: EditorState) => {
+        const mermaidBlocks = findMermaidBlocks(s.doc.lines, (ln) => s.doc.line(ln).text);
         for (const range of s.selection.ranges) {
           const startLine = s.doc.lineAt(range.from).number;
           const endLine = s.doc.lineAt(range.to).number;
           for (let ln = startLine; ln <= endLine; ln++) {
             const txt = s.doc.line(ln).text;
-            if (txt.includes('|') || STANDALONE_BASE_EMBED_RE.test(txt)) return true;
+            if (txt.includes('|') || STANDALONE_BASE_EMBED_RE.test(txt) || /^\s*```/.test(txt)) {
+              return true;
+            }
+            if (mermaidBlocks.some((block) => ln >= block.startLine && ln <= block.endLine)) {
+              return true;
+            }
           }
         }
         return false;

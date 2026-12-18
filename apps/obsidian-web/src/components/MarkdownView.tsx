@@ -3,19 +3,15 @@ import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
 import type { Content, ListItem, Parent, Root } from 'mdast';
-import {
-  AlertTriangle,
-  ExternalLink,
-  FileText,
-  Info,
-  Lightbulb,
-  Paperclip,
-} from 'lucide-react';
+import { ExternalLink, FileText, Paperclip } from 'lucide-react';
 import type { TreeEntry } from '../types';
+import { parseCalloutHeader } from '../lib/callout';
 import { parseFrontmatter } from '../lib/frontmatter';
 import { parseWikilinkInner, resolveVaultTarget, sanitizeExternalUrl } from '../lib/wikilink';
 import { useVault } from '../hooks/useVault';
 import { BaseView } from './BaseView';
+import { CalloutBlock } from './CalloutBlock';
+import { MermaidBlock } from './MermaidBlock';
 
 interface MarkdownViewProps {
   path: string;
@@ -271,6 +267,9 @@ export const MarkdownView: React.FC<MarkdownViewProps> = ({
         return <code key={key}>{node.value}</code>;
 
       case 'code':
+        if ((node.lang ?? '').toLowerCase() === 'mermaid') {
+          return <MermaidBlock key={key} code={node.value} />;
+        }
         return (
           <pre key={key}>
             <code>{node.value}</code>
@@ -320,36 +319,20 @@ export const MarkdownView: React.FC<MarkdownViewProps> = ({
       case 'blockquote': {
         const firstChild = node.children[0];
         const firstText = firstChild ? extractPlainText(firstChild) : '';
-        const calloutMatch = firstText.match(/^\[!(\w+)\]\s*([^\n]*)/i);
+        const firstLine = firstText.split('\n')[0] ?? '';
+        const callout = parseCalloutHeader(firstLine);
 
-        if (calloutMatch) {
-          const kind = calloutMatch[1].toLowerCase();
-          const title = calloutMatch[2].trim() || kind.toUpperCase();
-          const toneClass =
-            kind === 'warning' || kind === 'caution' || kind === 'danger'
-              ? 'border-amber-500/40 bg-amber-500/8 text-[var(--ink)]'
-              : kind === 'tip' || kind === 'success'
-                ? 'border-emerald-500/40 bg-emerald-500/8 text-[var(--ink)]'
-                : 'border-blue-500/35 bg-blue-500/8 text-[var(--ink)]';
-          const Icon =
-            kind === 'warning' || kind === 'caution' || kind === 'danger'
-              ? AlertTriangle
-              : kind === 'tip' || kind === 'success'
-                ? Lightbulb
-                : Info;
-
-          // Strip the first [!type] title line from the first paragraph while keeping remaining lines
+        if (callout) {
           const bodyNodes: React.ReactNode[] = [];
           if (firstChild && firstChild.type === 'paragraph') {
             const newlineIdx = firstText.indexOf('\n');
             if (newlineIdx >= 0) {
               const remainder = firstText.slice(newlineIdx + 1).trim();
               if (remainder) {
-                bodyNodes.push(
-                  <p key={`${key}-co-0`} className="mt-1.5">
-                    {renderTextWithWikilinks(remainder, `${key}-co-0`)}
-                  </p>,
-                );
+                const snippet = processor.parse(remainder) as Root;
+                snippet.children.forEach((child, idx) => {
+                  bodyNodes.push(renderNode(child, `${key}-co-0-${idx}`));
+                });
               }
             }
           }
@@ -358,13 +341,9 @@ export const MarkdownView: React.FC<MarkdownViewProps> = ({
           });
 
           return (
-            <div key={key} className={`my-3 rounded-xl border px-3.5 py-2.5 text-sm ${toneClass}`}>
-              <div className="flex items-center gap-1.5 font-semibold">
-                <Icon className="h-4 w-4 shrink-0" />
-                <span>{title}</span>
-              </div>
-              {bodyNodes.length > 0 && <div className="mt-1 space-y-1 text-[13.5px]">{bodyNodes}</div>}
-            </div>
+            <CalloutBlock key={key} kind={callout.kind} title={callout.title} fold={callout.fold}>
+              {bodyNodes.length > 0 ? bodyNodes : null}
+            </CalloutBlock>
           );
         }
 

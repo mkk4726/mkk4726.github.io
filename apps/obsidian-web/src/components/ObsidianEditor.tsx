@@ -9,9 +9,11 @@ import type { TreeEntry } from '../types';
 import {
   createLivePreviewExtension,
   type BaseEmbedMountInfo,
+  type MermaidMountInfo,
 } from '../lib/cmLivePreview';
 import type { BaseContextNote } from '../lib/baseEngine';
 import { BaseView } from './BaseView';
+import { MermaidBlock } from './MermaidBlock';
 
 export interface ObsidianEditorHandle {
   scrollToLine: (lineNumber: number) => void;
@@ -66,6 +68,9 @@ export const ObsidianEditor = React.forwardRef<ObsidianEditorHandle, ObsidianEdi
     const [basePortals, setBasePortals] = useState<Map<string, BaseEmbedMountInfo>>(
       () => new Map(),
     );
+    const [mermaidPortals, setMermaidPortals] = useState<Map<string, MermaidMountInfo>>(
+      () => new Map(),
+    );
 
     const handleMountBase = useCallback((info: BaseEmbedMountInfo) => {
       setBasePortals((prev) => {
@@ -79,6 +84,25 @@ export const ObsidianEditor = React.forwardRef<ObsidianEditorHandle, ObsidianEdi
 
     const handleUnmountBase = useCallback((id: string) => {
       setBasePortals((prev) => {
+        if (!prev.has(id)) return prev;
+        const next = new Map(prev);
+        next.delete(id);
+        return next;
+      });
+    }, []);
+
+    const handleMountMermaid = useCallback((info: MermaidMountInfo) => {
+      setMermaidPortals((prev) => {
+        const existing = prev.get(info.id);
+        if (existing && existing.el === info.el && existing.code === info.code) return prev;
+        const next = new Map(prev);
+        next.set(info.id, info);
+        return next;
+      });
+    }, []);
+
+    const handleUnmountMermaid = useCallback((id: string) => {
+      setMermaidPortals((prev) => {
         if (!prev.has(id)) return prev;
         const next = new Map(prev);
         next.delete(id);
@@ -283,6 +307,8 @@ export const ObsidianEditor = React.forwardRef<ObsidianEditorHandle, ObsidianEdi
         onWikilinkClick: (target, newTab) => onWikilinkRef.current(target, newTab),
         onMountBaseEmbed: handleMountBase,
         onUnmountBaseEmbed: handleUnmountBase,
+        onMountMermaid: handleMountMermaid,
+        onUnmountMermaid: handleUnmountMermaid,
       });
 
       const state = EditorState.create({
@@ -357,8 +383,9 @@ export const ObsidianEditor = React.forwardRef<ObsidianEditorHandle, ObsidianEdi
         view.destroy();
         viewRef.current = null;
         setBasePortals(new Map());
+        setMermaidPortals(new Map());
       };
-    }, [handleMountBase, handleUnmountBase, flushDocToReact]);
+    }, [handleMountBase, handleUnmountBase, handleMountMermaid, handleUnmountMermaid, flushDocToReact]);
 
     // Toggle Live Preview vs Source Mode dynamically without recreating editor
     useEffect(() => {
@@ -366,16 +393,19 @@ export const ObsidianEditor = React.forwardRef<ObsidianEditorHandle, ObsidianEdi
       if (!view) return;
       if (!livePreview) {
         setBasePortals(new Map());
+        setMermaidPortals(new Map());
       }
       const liveExt = createLivePreviewExtension({
         onWikilinkClick: (target, newTab) => onWikilinkRef.current(target, newTab),
         onMountBaseEmbed: handleMountBase,
         onUnmountBaseEmbed: handleUnmountBase,
+        onMountMermaid: handleMountMermaid,
+        onUnmountMermaid: handleUnmountMermaid,
       });
       view.dispatch({
         effects: liveCompRef.current.reconfigure(livePreview ? liveExt : []),
       });
-    }, [livePreview, handleMountBase, handleUnmountBase]);
+    }, [livePreview, handleMountBase, handleUnmountBase, handleMountMermaid, handleUnmountMermaid]);
 
     // Gently keep caret visible ONLY when Android keyboard finishes sliding open and covers caret
     useEffect(() => {
@@ -433,6 +463,10 @@ export const ObsidianEditor = React.forwardRef<ObsidianEditorHandle, ObsidianEdi
             slot.el,
             slot.id,
           ),
+        )}
+
+        {Array.from(mermaidPortals.values()).map((slot) =>
+          createPortal(<MermaidBlock code={slot.code} />, slot.el, slot.id),
         )}
       </div>
     );
