@@ -57,120 +57,129 @@ function localApiDevPlugin(): Plugin {
   };
 }
 
-export default defineConfig({
-  plugins: [
-    localApiDevPlugin(),
-    react(),
-    tailwindcss(),
-    VitePWA({
-      registerType: 'autoUpdate',
-      includeAssets: ['icon.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png'],
-      manifest: {
-        id: '/',
-        name: 'Vault Pocket — 모바일 옵시디언',
-        short_name: 'Vault Pocket',
-        description:
-          '안드로이드 모바일 전용 개인 옵시디언 앱 — Live Preview, Bases, 오프라인 GitHub Vault 동기화',
-        theme_color: '#1e1e1e',
-        background_color: '#1e1e1e',
-        display: 'standalone',
-        orientation: 'portrait',
-        start_url: '/',
-        scope: '/',
-        icons: [
-          {
-            src: 'icon-192.png',
-            sizes: '192x192',
-            type: 'image/png',
-            purpose: 'any',
-          },
-          {
-            src: 'icon-512.png',
-            sizes: '512x512',
-            type: 'image/png',
-            purpose: 'any',
-          },
-          {
-            src: 'icon-maskable-512.png',
-            sizes: '512x512',
-            type: 'image/png',
-            purpose: 'maskable',
-          },
-          {
-            src: 'icon.svg',
-            sizes: 'any',
-            type: 'image/svg+xml',
-            purpose: 'any',
-          },
-        ],
-        shortcuts: [
-          {
-            name: '오늘 하루기록',
-            short_name: '오늘',
-            url: '/?action=today',
-            icons: [{ src: 'icon-192.png', sizes: '192x192', type: 'image/png' }],
-          },
-          {
-            name: '빠른 메모 추가',
-            short_name: '빠른 기록',
-            url: '/?action=capture',
-            icons: [{ src: 'icon-192.png', sizes: '192x192', type: 'image/png' }],
-          },
-          {
-            name: '영국여행 허브',
-            short_name: '영국여행',
-            url: '/?action=trip',
-            icons: [{ src: 'icon-192.png', sizes: '192x192', type: 'image/png' }],
-          },
-          {
-            name: '노트 검색',
-            short_name: '검색',
-            url: '/?action=search',
-            icons: [{ src: 'icon-192.png', sizes: '192x192', type: 'image/png' }],
-          },
-        ],
-        share_target: {
-          action: '/',
-          method: 'GET',
-          params: {
-            title: 'share_title',
-            text: 'share_text',
-            url: 'share_url',
+// Production build is served from https://mkk4726.github.io/apps/obsidian-web/ (GitHub Pages user site).
+// VAULT_POCKET_BASE overrides it (e.g. '/' for a root-hosted deployment); must start and end with '/'.
+const PAGES_BASE = '/apps/obsidian-web/';
+
+export default defineConfig(({ command }) => {
+  const base = process.env.VAULT_POCKET_BASE ?? (command === 'build' ? PAGES_BASE : '/');
+
+  return {
+    base,
+    plugins: [
+      localApiDevPlugin(),
+      react(),
+      tailwindcss(),
+      VitePWA({
+        registerType: 'autoUpdate',
+        includeAssets: ['icon.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png'],
+        manifest: {
+          id: base,
+          name: 'Vault Pocket — 모바일 옵시디언',
+          short_name: 'Vault Pocket',
+          description:
+            '안드로이드 모바일 전용 개인 옵시디언 앱 — Live Preview, Bases, 오프라인 GitHub Vault 동기화',
+          theme_color: '#1e1e1e',
+          background_color: '#1e1e1e',
+          display: 'standalone',
+          orientation: 'portrait',
+          start_url: base,
+          scope: base,
+          icons: [
+            {
+              src: 'icon-192.png',
+              sizes: '192x192',
+              type: 'image/png',
+              purpose: 'any',
+            },
+            {
+              src: 'icon-512.png',
+              sizes: '512x512',
+              type: 'image/png',
+              purpose: 'any',
+            },
+            {
+              src: 'icon-maskable-512.png',
+              sizes: '512x512',
+              type: 'image/png',
+              purpose: 'maskable',
+            },
+            {
+              src: 'icon.svg',
+              sizes: 'any',
+              type: 'image/svg+xml',
+              purpose: 'any',
+            },
+          ],
+          shortcuts: [
+            {
+              name: '오늘 하루기록',
+              short_name: '오늘',
+              url: `${base}?action=today`,
+              icons: [{ src: 'icon-192.png', sizes: '192x192', type: 'image/png' }],
+            },
+            {
+              name: '빠른 메모 추가',
+              short_name: '빠른 기록',
+              url: `${base}?action=capture`,
+              icons: [{ src: 'icon-192.png', sizes: '192x192', type: 'image/png' }],
+            },
+            {
+              name: '영국여행 허브',
+              short_name: '영국여행',
+              url: `${base}?action=trip`,
+              icons: [{ src: 'icon-192.png', sizes: '192x192', type: 'image/png' }],
+            },
+            {
+              name: '노트 검색',
+              short_name: '검색',
+              url: `${base}?action=search`,
+              icons: [{ src: 'icon-192.png', sizes: '192x192', type: 'image/png' }],
+            },
+          ],
+          share_target: {
+            action: base,
+            method: 'GET',
+            params: {
+              title: 'share_title',
+              text: 'share_text',
+              url: 'share_url',
+            },
           },
         },
-      },
-      workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
-        navigateFallbackDenylist: [/^\/api\//],
-        maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-        cleanupOutdatedCaches: true,
-        skipWaiting: true,
-        clientsClaim: true,
-      },
-    }),
-  ],
-  build: {
-    rollupOptions: {
-      output: {
-        manualChunks: {
-          codemirror: [
-            '@codemirror/state',
-            '@codemirror/view',
-            '@codemirror/commands',
-            '@codemirror/language',
-            '@codemirror/lang-markdown',
-            '@codemirror/autocomplete',
-            '@codemirror/search',
-          ],
-          markdown: ['unified', 'remark-parse', 'remark-gfm', 'yaml'],
-          storage: ['dexie'],
-          icons: ['lucide-react'],
+        workbox: {
+          globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+          navigateFallbackDenylist: [/^\/api\//],
+          maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+          cleanupOutdatedCaches: true,
+          skipWaiting: true,
+          clientsClaim: true,
+        },
+      }),
+    ],
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks: {
+            codemirror: [
+              '@codemirror/state',
+              '@codemirror/view',
+              '@codemirror/commands',
+              '@codemirror/language',
+              '@codemirror/lang-markdown',
+              '@codemirror/autocomplete',
+              '@codemirror/search',
+            ],
+            markdown: ['unified', 'remark-parse', 'remark-gfm', 'yaml'],
+            storage: ['dexie'],
+            icons: ['lucide-react'],
+          },
         },
       },
     },
-  },
-  server: {
-    host: '127.0.0.1',
-    port: 5173,
-  },
+    server: {
+      host: '127.0.0.1',
+      port: 5173,
+    },
+  };
 });
