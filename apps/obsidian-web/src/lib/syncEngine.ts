@@ -77,11 +77,18 @@ export async function syncTreeMetadata(
   const entryMap = new Map(entries.map((e) => [e.path, e]));
 
   await db.transaction('rw', [db.treeIndex, db.noteCache, db.pendingOps], async () => {
+    const pendingOps = await db.pendingOps.toArray();
+    const pendingSet = new Set(pendingOps.map((p) => p.path));
+
+    // Keep locally created, not-yet-pushed notes visible in the file tree.
+    const localOnly = pendingOps
+      .filter((p) => !entryMap.has(p.path))
+      .map((p) => buildTreeEntryFromPath(config, p.path, '', p.content.length));
+
     await db.treeIndex.clear();
-    await db.treeIndex.bulkPut(entries);
+    await db.treeIndex.bulkPut([...entries, ...localOnly]);
 
     const cachedNotes = await db.noteCache.toArray();
-    const pendingSet = new Set((await db.pendingOps.toArray()).map((p) => p.path));
     const stalePaths: string[] = [];
 
     for (const note of cachedNotes) {
@@ -157,8 +164,15 @@ export async function loadNote(
       syncedAt: Date.now(),
       frontmatter: parseFrontmatter(content).frontmatter,
     };
-    await db.noteCache.put(note);
-    return note;
+    // A local edit may have been saved while the fetch was in flight; never clobber it.
+    const localEdit = await db.transaction('rw', [db.pendingOps, db.noteCache], async () => {
+      if (await db.pendingOps.get(path)) {
+        return (await db.noteCache.get(path)) ?? null;
+      }
+      await db.noteCache.put(note);
+      return null;
+    });
+    return localEdit ?? note;
   } catch (err) {
     if (cached) return cached;
     throw err;
@@ -214,9 +228,11 @@ export async function saveNoteOptimistic(
   const existingPending = await db.pendingOps.get(path);
   const treeEntry = await db.treeIndex.get(path);
 
+  // Only claim a base SHA whose content we actually hold. Falling back to the tree SHA without
+  // its content would let the PUT silently overwrite a remote version this device never saw.
   const baseSha = existingPending
     ? existingPending.baseSha
-    : (existingNote?.remoteSha ?? treeEntry?.sha ?? null);
+    : existingNote?.remoteSha || null;
   const baseContent = existingPending ? existingPending.baseContent : (existingNote?.content ?? '');
 
   const now = Date.now();
@@ -258,17 +274,68 @@ export interface FlushOutcome {
 }
 
 /**
- * Flushes all queued offline edits to GitHub, with automatic 3-way merge on 409 SHA conflicts.
+ * Records a successful push of `op`. If the note was edited again while the request was in
+ * flight, the newer pending op is kept. It is rebased onto the pushed commit only when the pushed
+ * content is exactly what the newer edit was derived from; otherwise it keeps its old base so the
+ * next flush goes through the 3-way merge path.
  */
-export async function flushPendingOps(
+async function commitPushed(
+  config: VaultConfig,
+  op: PendingOp,
+  pushedContent: string,
+  newSha: string,
+): Promise<void> {
+  await db.transaction('rw', [db.pendingOps, db.noteCache, db.treeIndex], async () => {
+    const current = await db.pendingOps.get(op.path);
+    const newer =
+      current && (current.updatedAt !== op.updatedAt || current.content !== op.content)
+        ? current
+        : null;
+
+    if (newer) {
+      if (pushedContent === op.content) {
+        await db.pendingOps.update(op.path, { baseSha: newSha, baseContent: pushedContent });
+        await db.noteCache.update(op.path, { remoteSha: newSha });
+      }
+    } else {
+      if (current) await db.pendingOps.delete(op.path);
+      await db.noteCache.put({
+        path: op.path,
+        content: pushedContent,
+        remoteSha: newSha,
+        syncedAt: Date.now(),
+        frontmatter: parseFrontmatter(pushedContent).frontmatter,
+      });
+    }
+    await db.treeIndex.put(
+      buildTreeEntryFromPath(config, op.path, newSha, (newer?.content ?? pushedContent).length),
+    );
+  });
+}
+
+let flushQueue: Promise<unknown> = Promise.resolve();
+
+/**
+ * Flushes all queued offline edits to GitHub, with automatic 3-way merge on 409 SHA conflicts.
+ * Concurrent calls are serialized so the same op is never pushed twice in parallel.
+ */
+export function flushPendingOps(config: VaultConfig, useServerProxy: boolean): Promise<FlushOutcome> {
+  const run = flushQueue.then(() => flushPendingOpsNow(config, useServerProxy));
+  flushQueue = run.catch(() => undefined);
+  return run;
+}
+
+async function flushPendingOpsNow(
   config: VaultConfig,
   useServerProxy: boolean,
 ): Promise<FlushOutcome> {
   const outcome: FlushOutcome = { synced: 0, autoMerged: 0, conflicts: 0, errors: 0 };
   if (!hasAuth(config, useServerProxy) || !navigator.onLine) return outcome;
 
-  const ops = await db.pendingOps.orderBy('updatedAt').toArray();
-  for (const op of ops) {
+  const snapshot = await db.pendingOps.orderBy('updatedAt').toArray();
+  for (const queued of snapshot) {
+    const op = await db.pendingOps.get(queued.path);
+    if (!op) continue;
     if (op.status === 'conflict') {
       outcome.conflicts++;
       continue;
@@ -287,17 +354,7 @@ export async function flushPendingOps(
         useServerProxy,
       );
 
-      await db.transaction('rw', [db.pendingOps, db.noteCache, db.treeIndex], async () => {
-        await db.pendingOps.delete(op.path);
-        await db.noteCache.put({
-          path: op.path,
-          content: op.content,
-          remoteSha: newSha,
-          syncedAt: Date.now(),
-          frontmatter: parseFrontmatter(op.content).frontmatter,
-        });
-        await db.treeIndex.put(buildTreeEntryFromPath(config, op.path, newSha, op.content.length));
-      });
+      await commitPushed(config, op, op.content, newSha);
       outcome.synced++;
     } catch (err) {
       if (err instanceof GitHubError && (err.status === 409 || err.status === 422)) {
@@ -312,15 +369,7 @@ export async function flushPendingOps(
               null,
               useServerProxy,
             );
-            await db.pendingOps.delete(op.path);
-            await db.noteCache.put({
-              path: op.path,
-              content: op.content,
-              remoteSha: newSha,
-              syncedAt: Date.now(),
-              frontmatter: parseFrontmatter(op.content).frontmatter,
-            });
-            await db.treeIndex.put(buildTreeEntryFromPath(config, op.path, newSha, op.content.length));
+            await commitPushed(config, op, op.content, newSha);
             outcome.synced++;
             continue;
           }
@@ -335,19 +384,7 @@ export async function flushPendingOps(
               remote.sha,
               useServerProxy,
             );
-            await db.transaction('rw', [db.pendingOps, db.noteCache, db.treeIndex], async () => {
-              await db.pendingOps.delete(op.path);
-              await db.noteCache.put({
-                path: op.path,
-                content: mergeResult.merged,
-                remoteSha: newSha,
-                syncedAt: Date.now(),
-                frontmatter: parseFrontmatter(mergeResult.merged).frontmatter,
-              });
-              await db.treeIndex.put(
-                buildTreeEntryFromPath(config, op.path, newSha, mergeResult.merged.length),
-              );
-            });
+            await commitPushed(config, op, mergeResult.merged, newSha);
             outcome.synced++;
             outcome.autoMerged++;
           } else {
@@ -377,6 +414,16 @@ export async function flushPendingOps(
   }
 
   return outcome;
+}
+
+export function buildConflictCopyPath(path: string, now: Date): string {
+  const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}-${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}`;
+  const slash = path.lastIndexOf('/');
+  const dot = path.lastIndexOf('.');
+  if (dot > slash + 1) {
+    return `${path.slice(0, dot)} (web-conflict ${stamp})${path.slice(dot)}`;
+  }
+  return `${path} (web-conflict ${stamp})`;
 }
 
 export async function resolveConflict(
@@ -416,23 +463,11 @@ export async function resolveConflict(
       op.conflictRemoteSha,
       useServerProxy,
     );
-    await db.transaction('rw', [db.pendingOps, db.noteCache, db.treeIndex], async () => {
-      await db.pendingOps.delete(path);
-      await db.noteCache.put({
-        path,
-        content: op.content,
-        remoteSha: newSha,
-        syncedAt: Date.now(),
-        frontmatter: parseFrontmatter(op.content).frontmatter,
-      });
-      await db.treeIndex.put(buildTreeEntryFromPath(config, path, newSha, op.content.length));
-    });
+    await commitPushed(config, op, op.content, newSha);
     return path;
   }
 
-  const now = new Date();
-  const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}-${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}`;
-  const copyPath = path.replace(/\.md$/i, ` (web-conflict ${stamp}).md`);
+  const copyPath = buildConflictCopyPath(path, new Date());
 
   const { newSha } = await putFileContents(
     config,

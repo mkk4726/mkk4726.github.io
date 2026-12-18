@@ -10,7 +10,7 @@ export interface ParsedDocument {
   hasFrontmatter: boolean;
 }
 
-const FM_REGEX = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
+const FM_REGEX = /^---\r?\n(?:([\s\S]*?)\r?\n)?---(?:\r?\n|$)/;
 
 export function parseFrontmatter(markdown: string): ParsedDocument {
   const match = markdown.match(FM_REGEX);
@@ -26,7 +26,7 @@ export function parseFrontmatter(markdown: string): ParsedDocument {
 
   let frontmatter: Record<string, unknown> = {};
   try {
-    const parsed = parseYaml(match[1]);
+    const parsed = parseYaml(match[1] ?? '');
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
       frontmatter = parsed as Record<string, unknown>;
     }
@@ -56,7 +56,7 @@ export function updateFrontmatterScalar(
   value: string,
 ): string {
   const match = markdown.match(FM_REGEX);
-  const formattedValue = /[:#[\]{}&*!|>'"%@`\n]/.test(value)
+  const formattedValue = /[:#[\]{}&*!|>'"%@`\n]|^[-?\s]|\s$/.test(value)
     ? JSON.stringify(value)
     : value;
 
@@ -64,18 +64,27 @@ export function updateFrontmatterScalar(
     return `---\n${key}: ${formattedValue}\n---\n\n${markdown}`;
   }
 
-  const fmBlock = match[1];
-  const lines = fmBlock.split(/\r?\n/);
+  const fmBlock = match[1] ?? '';
+  const lines = fmBlock ? fmBlock.split(/\r?\n/) : [];
   const keyPrefix = `${key}:`;
   let replaced = false;
+  let skippingValueLines = false;
 
-  const updatedLines = lines.map((line) => {
+  const updatedLines: string[] = [];
+  for (const line of lines) {
+    if (skippingValueLines) {
+      // Drop the old block value (indented lines or `- item` list entries) of the replaced key
+      if (/^(\s+\S|-(\s|$))/.test(line)) continue;
+      skippingValueLines = false;
+    }
     if (!replaced && line.startsWith(keyPrefix)) {
       replaced = true;
-      return `${key}: ${formattedValue}`;
+      skippingValueLines = true;
+      updatedLines.push(`${key}: ${formattedValue}`);
+      continue;
     }
-    return line;
-  });
+    updatedLines.push(line);
+  }
 
   if (!replaced) {
     updatedLines.push(`${key}: ${formattedValue}`);

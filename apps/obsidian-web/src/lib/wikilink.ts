@@ -44,7 +44,8 @@ export function resolveVaultTarget(
   if (!cleaned) return null;
 
   const hasExt = /\.[a-z0-9]{1,8}$/i.test(cleaned);
-  const candidates = hasExt ? [cleaned] : [`${cleaned}.md`, cleaned];
+  // Dotted note names like `Meeting v1.2` look like they have an extension; still try `.md`.
+  const candidates = hasExt ? [cleaned, `${cleaned}.md`] : [`${cleaned}.md`, cleaned];
 
   // 1. Exact path match from vault root
   for (const cand of candidates) {
@@ -71,10 +72,14 @@ export function resolveVaultTarget(
   const lowerClean = cleaned.toLowerCase();
   const lowerMd = hasExt ? lowerClean : `${lowerClean}.md`;
 
-  const suffixMatch = treeEntries.find(
-    (e) => e.path.toLowerCase().endsWith(`/${lowerMd}`) || e.path.toLowerCase() === lowerMd,
-  );
-  if (suffixMatch) return suffixMatch;
+  const suffixTargets = hasExt ? [lowerClean, `${lowerClean}.md`] : [lowerMd];
+  for (const target of suffixTargets) {
+    const suffixMatch = treeEntries.find((e) => {
+      const lowerPath = e.path.toLowerCase();
+      return lowerPath === target || lowerPath.endsWith(`/${target}`);
+    });
+    if (suffixMatch) return suffixMatch;
+  }
 
   const baseMatch = treeEntries.find(
     (e) => e.basename.toLowerCase() === lowerClean && (!hasExt ? e.ext === 'md' : true),

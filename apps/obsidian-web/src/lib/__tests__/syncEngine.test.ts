@@ -1,0 +1,224 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { VaultConfig } from '../../types';
+import { DEFAULT_CONFIG } from '../../types';
+
+const mocks = vi.hoisted(() => {
+  class MemTable<T extends { path: string }> {
+    rows = new Map<string, T>();
+    async get(key: string) {
+      const row = this.rows.get(key);
+      return row ? { ...row } : undefined;
+    }
+    async put(row: T) {
+      this.rows.set(row.path, { ...row });
+    }
+    async bulkPut(rows: T[]) {
+      for (const r of rows) this.rows.set(r.path, { ...r });
+    }
+    async delete(key: string) {
+      this.rows.delete(key);
+    }
+    async bulkDelete(keys: string[]) {
+      for (const k of keys) this.rows.delete(k);
+    }
+    async update(key: string, changes: Partial<T>) {
+      const row = this.rows.get(key);
+      if (!row) return 0;
+      this.rows.set(key, { ...row, ...changes });
+      return 1;
+    }
+    async toArray() {
+      return [...this.rows.values()].map((r) => ({ ...r }));
+    }
+    async clear() {
+      this.rows.clear();
+    }
+    async count() {
+      return this.rows.size;
+    }
+    orderBy(field: keyof T) {
+      return {
+        toArray: async () =>
+          (await this.toArray()).sort((a, b) => Number(a[field]) - Number(b[field])),
+      };
+    }
+  }
+
+  const db = {
+    treeIndex: new MemTable<any>(),
+    noteCache: new MemTable<any>(),
+    assetCache: new MemTable<any>(),
+    pendingOps: new MemTable<any>(),
+    transaction: async (_mode: string, _tables: unknown, fn: () => Promise<unknown>) => fn(),
+  };
+  const meta = { lastTreeSha: '' };
+
+  return {
+    db,
+    meta,
+    putFileContents: vi.fn(),
+    fetchFileContents: vi.fn(),
+    fetchBlobText: vi.fn(),
+    fetchBranchTreeSha: vi.fn(),
+    fetchVaultTree: vi.fn(),
+  };
+});
+
+vi.mock('../db', () => ({
+  db: mocks.db,
+  getLastTreeSha: async () => mocks.meta.lastTreeSha,
+  setLastTreeSha: async (sha: string) => {
+    mocks.meta.lastTreeSha = sha;
+  },
+}));
+
+vi.mock('../github', async (importActual) => {
+  const actual = await importActual<typeof import('../github')>();
+  return {
+    GitHubError: actual.GitHubError,
+    putFileContents: mocks.putFileContents,
+    fetchFileContents: mocks.fetchFileContents,
+    fetchBlobText: mocks.fetchBlobText,
+    fetchBranchTreeSha: mocks.fetchBranchTreeSha,
+    fetchVaultTree: mocks.fetchVaultTree,
+    fetchBlobBinary: vi.fn(),
+  };
+});
+
+import { GitHubError } from '../github';
+import {
+  buildConflictCopyPath,
+  buildTreeEntryFromPath,
+  flushPendingOps,
+  loadNote,
+  saveNoteOptimistic,
+  syncTreeMetadata,
+} from '../syncEngine';
+
+const config: VaultConfig = { ...DEFAULT_CONFIG, pat: 'test-token' };
+const { db } = mocks;
+const PATH = 'notes/a.md';
+
+async function seedSyncedNote(content: string, sha: string) {
+  await db.noteCache.put({ path: PATH, content, remoteSha: sha, syncedAt: 0, frontmatter: {} });
+  await db.treeIndex.put(buildTreeEntryFromPath(config, PATH, sha, content.length));
+}
+
+beforeEach(async () => {
+  vi.stubGlobal('navigator', { onLine: true });
+  for (const table of [db.treeIndex, db.noteCache, db.assetCache, db.pendingOps]) {
+    await table.clear();
+  }
+  mocks.meta.lastTreeSha = '';
+  vi.clearAllMocks();
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('syncEngine data safety', () => {
+  it('keeps an edit saved while its previous version was being pushed', async () => {
+    await seedSyncedNote('v0\n', 'sha0');
+    await saveNoteOptimistic(config, PATH, 'v1\n', 'msg');
+
+    mocks.putFileContents.mockImplementationOnce(async () => {
+      await new Promise((r) => setTimeout(r, 2));
+      await saveNoteOptimistic(config, PATH, 'v2\n', 'msg');
+      return { newSha: 'sha1' };
+    });
+
+    const outcome = await flushPendingOps(config, false);
+    expect(outcome.synced).toBe(1);
+
+    const pending = await db.pendingOps.get(PATH);
+    expect(pending?.content).toBe('v2\n');
+    expect(pending?.baseSha).toBe('sha1');
+    expect(pending?.baseContent).toBe('v1\n');
+    expect((await db.noteCache.get(PATH))?.content).toBe('v2\n');
+  });
+
+  it('keeps a newer edit on its old base after an auto-merged push', async () => {
+    await seedSyncedNote('a\nb\nc\n', 'sha0');
+    await saveNoteOptimistic(config, PATH, 'A\nb\nc\n', 'msg');
+
+    mocks.putFileContents
+      .mockRejectedValueOnce(new GitHubError('conflict', 409))
+      .mockImplementationOnce(async () => {
+        await saveNoteOptimistic(config, PATH, 'A\nb\nc\nd\n', 'msg');
+        return { newSha: 'sha2' };
+      });
+    mocks.fetchFileContents.mockResolvedValueOnce({ content: 'a\nb\nC\n', sha: 'sha1' });
+
+    const outcome = await flushPendingOps(config, false);
+    expect(outcome.autoMerged).toBe(1);
+
+    const pending = await db.pendingOps.get(PATH);
+    expect(pending?.content).toBe('A\nb\nc\nd\n');
+    expect(pending?.baseSha).toBe('sha0');
+    expect((await db.noteCache.get(PATH))?.content).toBe('A\nb\nc\nd\n');
+  });
+
+  it('does not claim the tree SHA as base when the remote content was never loaded', async () => {
+    await db.treeIndex.put(buildTreeEntryFromPath(config, PATH, 'remote-sha', 10));
+    const { pending } = await saveNoteOptimistic(config, PATH, 'template\n', 'msg');
+    expect(pending.baseSha).toBeNull();
+
+    mocks.putFileContents.mockRejectedValueOnce(new GitHubError('sha missing', 422));
+    mocks.fetchFileContents.mockResolvedValueOnce({ content: 'real remote\n', sha: 'remote-sha' });
+    const outcome = await flushPendingOps(config, false);
+
+    expect(outcome.conflicts).toBe(1);
+    expect(mocks.putFileContents).toHaveBeenCalledTimes(1);
+    expect((await db.pendingOps.get(PATH))?.status).toBe('conflict');
+  });
+
+  it('serializes concurrent flushes so an op is pushed once', async () => {
+    await seedSyncedNote('v0\n', 'sha0');
+    await saveNoteOptimistic(config, PATH, 'v1\n', 'msg');
+    mocks.putFileContents.mockImplementation(async () => {
+      await new Promise((r) => setTimeout(r, 2));
+      return { newSha: 'sha1' };
+    });
+
+    const [a, b] = await Promise.all([
+      flushPendingOps(config, false),
+      flushPendingOps(config, false),
+    ]);
+    expect(a.synced + b.synced).toBe(1);
+    expect(mocks.putFileContents).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not overwrite a local edit saved while a remote fetch was in flight', async () => {
+    await seedSyncedNote('old\n', 'sha0');
+    await db.treeIndex.put(buildTreeEntryFromPath(config, PATH, 'sha1', 4));
+    mocks.fetchBlobText.mockImplementationOnce(async () => {
+      await saveNoteOptimistic(config, PATH, 'local edit\n', 'msg');
+      return 'remote\n';
+    });
+
+    const note = await loadNote(config, PATH, false);
+    expect(note?.content).toBe('local edit\n');
+    expect((await db.noteCache.get(PATH))?.content).toBe('local edit\n');
+  });
+
+  it('keeps locally created, unpushed notes in the tree after a tree refresh', async () => {
+    await saveNoteOptimistic(config, 'new/local.md', 'hello', 'msg');
+    mocks.fetchBranchTreeSha.mockResolvedValueOnce('tree1');
+    mocks.fetchVaultTree.mockResolvedValueOnce({
+      entries: [buildTreeEntryFromPath(config, PATH, 'sha0', 3)],
+      truncated: false,
+    });
+
+    await syncTreeMetadata(config, false, true);
+    const paths = (await db.treeIndex.toArray()).map((e: { path: string }) => e.path).sort();
+    expect(paths).toEqual(['new/local.md', PATH]);
+  });
+
+  it('builds conflict copy paths that never collide with the original', () => {
+    const now = new Date(2026, 11, 18, 9, 5);
+    expect(buildConflictCopyPath('a/b.md', now)).toBe('a/b (web-conflict 20261218-0905).md');
+    expect(buildConflictCopyPath('a/data.base', now)).toBe('a/data (web-conflict 20261218-0905).base');
+    expect(buildConflictCopyPath('a.b/README', now)).toBe('a.b/README (web-conflict 20261218-0905)');
+  });
+});

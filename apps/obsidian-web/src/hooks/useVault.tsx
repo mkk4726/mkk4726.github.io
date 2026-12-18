@@ -431,6 +431,8 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           } else if (outcome.conflicts > 0) {
             pushToast('원격 파일과 충돌이 있습니다. 설정에서 충돌을 해결해 주세요.', 'warning');
           }
+        } catch (err) {
+          pushToast(err instanceof Error ? err.message : '동기화 실패', 'error');
         } finally {
           setIsSyncing(false);
         }
@@ -648,30 +650,59 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return srvReady;
   }, [loadObsidianBookmarks, refreshLocalMeta]);
 
+  /**
+   * Tries to push queued edits before an action that clears local caches.
+   * Returns false if unsynced edits remain and the user declined to discard them.
+   */
+  const confirmDiscardPending = useCallback(async (cfg: VaultConfig): Promise<boolean> => {
+    if ((await db.pendingOps.count()) === 0) return true;
+    if (navigator.onLine) {
+      try {
+        await flushPendingOps(cfg, serverConfiguredRef.current);
+      } catch {
+        // fall through to the confirmation below
+      }
+    }
+    const remaining = await db.pendingOps.count();
+    if (remaining === 0) return true;
+    return window.confirm(
+      `아직 GitHub에 커밋되지 않은 변경 ${remaining}건이 있습니다. 계속하면 이 변경사항이 삭제됩니다. 계속할까요?`,
+    );
+  }, []);
+
   const updateConfig = useCallback(
     async (partial: Partial<VaultConfig>) => {
       const prev = configRef.current;
       const next = { ...prev, ...partial };
-      configRef.current = next;
-      setConfig(next);
-      await saveConfig(next);
 
       const repoChanged =
         prev.owner !== next.owner ||
         prev.repo !== next.repo ||
         prev.branch !== next.branch ||
         prev.vaultRoot !== next.vaultRoot;
+      const willClear = repoChanged && (serverConfiguredRef.current || Boolean(next.pat.trim()));
 
-      if (repoChanged && (serverConfiguredRef.current || next.pat.trim())) {
+      if (willClear && !(await confirmDiscardPending(prev))) {
+        throw new Error('저장소 변경을 취소했습니다. 대기 중인 변경이 유지됩니다.');
+      }
+
+      configRef.current = next;
+      setConfig(next);
+      await saveConfig(next);
+
+      if (willClear) {
         await clearVaultCaches();
       }
       await refreshLocalMeta(serverConfiguredRef.current || Boolean(next.pat.trim()));
       setNoteRevision((r) => r + 1);
     },
-    [refreshLocalMeta],
+    [confirmDiscardPending, refreshLocalMeta],
   );
 
   const disconnectPat = useCallback(async () => {
+    if (!serverConfiguredRef.current && !(await confirmDiscardPending(configRef.current))) {
+      return;
+    }
     const next = { ...configRef.current, pat: '' };
     configRef.current = next;
     setConfig(next);
@@ -683,7 +714,7 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
     setNoteRevision((r) => r + 1);
     pushToast('브라우저에 저장된 수동 PAT를 삭제했습니다.', 'info');
-  }, [pushToast, refreshLocalMeta]);
+  }, [confirmDiscardPending, pushToast, refreshLocalMeta]);
 
   const getNote = useCallback(async (path: string, forceRemote = false): Promise<CachedNote | null> => {
     const cfg = configRef.current;

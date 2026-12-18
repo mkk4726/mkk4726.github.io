@@ -1,5 +1,6 @@
 import { parse as parseYaml } from 'yaml';
 import type { CachedNote, TreeEntry } from '../types';
+import { formatDateISO } from './dates';
 import { normalizeDateValue } from './frontmatter';
 import { parseWikilinkInner } from './wikilink';
 
@@ -507,8 +508,16 @@ function compareValues(a: unknown, b: unknown): number {
   const ad = makeDateObj(a);
   const bd = makeDateObj(b);
   if (ad && bd) return ad.iso.localeCompare(bd.iso);
-  if (typeof a === 'number' && typeof b === 'number') return a - b;
+  const an = toFiniteNumber(a);
+  const bn = toFiniteNumber(b);
+  if (an !== null && bn !== null) return an - bn;
   return String(a ?? '').localeCompare(String(b ?? ''), 'ko');
+}
+
+function toFiniteNumber(val: unknown): number | null {
+  if (typeof val === 'number') return Number.isFinite(val) ? val : null;
+  if (typeof val === 'string' && /^\s*-?\d+(\.\d+)?\s*$/.test(val)) return Number(val);
+  return null;
 }
 
 function evalFormula(name: string, env: EvalEnv): unknown {
@@ -692,7 +701,7 @@ function evalNode(node: ExprNode, env: EvalEnv): unknown {
           return node.args[0] ? makeDateObj(evalNode(node.args[0], env)) : null;
         }
         if (fn === 'today') {
-          return makeDateObj(new Date().toISOString().slice(0, 10));
+          return makeDateObj(formatDateISO(new Date(), 'auto'));
         }
         if (fn === 'html') {
           // Strip HTML tags safely (never render raw HTML); return clean text

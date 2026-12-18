@@ -8,7 +8,8 @@ export interface ParsedMarkdownTable {
   rows: string[][];
 }
 
-const DELIMITER_CELL_RE = /^:?-{2,}:?$/;
+const DELIMITER_CELL_RE = /^:?-+:?$/;
+const FENCE_RE = /^\s*(`{3,}|~{3,})/;
 
 /**
  * Splits a GFM pipe table row into cells while preserving pipes inside:
@@ -99,17 +100,19 @@ export function findMarkdownTableBlocks(
   getLine: (lineNumber: number) => string,
 ): ParsedMarkdownTable[] {
   const tables: ParsedMarkdownTable[] = [];
-  let inCodeFence = false;
+  let openFence: string | null = null;
 
   let ln = 1;
   while (ln <= lineCount) {
     const text = getLine(ln);
-    if (/^\s*```/.test(text)) {
-      inCodeFence = !inCodeFence;
+    const fence = text.match(FENCE_RE)?.[1];
+    if (fence) {
+      if (openFence === null) openFence = fence;
+      else if (fence[0] === openFence[0] && fence.length >= openFence.length) openFence = null;
       ln++;
       continue;
     }
-    if (inCodeFence) {
+    if (openFence !== null) {
       ln++;
       continue;
     }
@@ -125,7 +128,7 @@ export function findMarkdownTableBlocks(
           let scan = ln + 2;
           while (scan <= lineCount) {
             const rowText = getLine(scan);
-            if (!rowText.trim() || /^\s*```/.test(rowText) || !rowText.includes('|')) {
+            if (!rowText.trim() || FENCE_RE.test(rowText) || !rowText.includes('|')) {
               break;
             }
             const parsedRow = splitMarkdownTableRow(rowText);
