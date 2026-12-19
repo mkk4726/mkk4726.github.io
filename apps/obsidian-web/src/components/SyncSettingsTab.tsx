@@ -6,7 +6,6 @@ import {
   ChevronRight,
   Cloud,
   CloudOff,
-  Download,
   ExternalLink,
   Eye,
   EyeOff,
@@ -34,13 +33,11 @@ export const SyncSettingsTab: React.FC = () => {
     isSyncing,
     lastSyncAt,
     pendingOps,
-    offlinePack,
     treeEntries,
     updateConfig,
     disconnectPat,
     refreshServerStatus,
     syncNow,
-    startOfflinePack,
     setActiveConflict,
     getCacheStats,
     pushToast,
@@ -56,7 +53,6 @@ export const SyncSettingsTab: React.FC = () => {
   const [showManualPat, setShowManualPat] = useState(authSource === 'pat');
   const [testing, setTesting] = useState(false);
   const [checkingServer, setCheckingServer] = useState(false);
-  const [includeVouchers, setIncludeVouchers] = useState(true);
   const [showAdvancedPaths, setShowAdvancedPaths] = useState(false);
   const [cacheStats, setCacheStats] = useState({ notes: 0, assets: 0, assetBytes: 0 });
 
@@ -70,7 +66,7 @@ export const SyncSettingsTab: React.FC = () => {
 
   useEffect(() => {
     void getCacheStats().then(setCacheStats);
-  }, [getCacheStats, noteRevision, offlinePack.active, isConnected]);
+  }, [getCacheStats, noteRevision, isConnected]);
 
   const handleCheckServerSecret = async () => {
     setCheckingServer(true);
@@ -116,9 +112,6 @@ export const SyncSettingsTab: React.FC = () => {
       setTesting(false);
     }
   };
-
-  const progressPct =
-    offlinePack.total > 0 ? Math.min(100, Math.round((offlinePack.done / offlinePack.total) * 100)) : 0;
 
   return (
     <div className="space-y-4 pb-8">
@@ -320,15 +313,13 @@ export const SyncSettingsTab: React.FC = () => {
         )}
       </section>
 
-      {/* Offline Pack Card */}
+      {/* Sync & Local Cache Status Card */}
       <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
         <div className="flex items-center justify-between gap-2">
           <div>
-            <h2 className="text-base font-bold text-[var(--ink)]">
-              오프라인 팩 (런던 지하철 · 비행기 모드)
-            </h2>
+            <h2 className="text-base font-bold text-[var(--ink)]">동기화 · 로컬 캐시 상태</h2>
             <p className="mt-0.5 text-xs text-[var(--muted)]">
-              영국여행 전체 노트 + 최근 30일 하루기록 + 이번 달 할 일을 IndexedDB에 미리 저장합니다.
+              온라인에서 주요 노트와 바우처가 자동으로 캐시되며, 오프라인에서도 읽기·검색·편집할 수 있습니다.
             </p>
           </div>
         </div>
@@ -351,52 +342,11 @@ export const SyncSettingsTab: React.FC = () => {
                 ({(cacheStats.assetBytes / (1024 * 1024)).toFixed(1)}MB)
               </span>
             </div>
-            <div className="text-[11px] text-[var(--muted)]">캐시된 바우처</div>
+            <div className="text-[11px] text-[var(--muted)]">캐시된 파일</div>
           </div>
         </div>
 
-        <label className="mt-3 flex cursor-pointer items-center gap-2 text-xs text-[var(--ink)]">
-          <input
-            type="checkbox"
-            checked={includeVouchers}
-            onChange={(e) => setIncludeVouchers(e.target.checked)}
-            className="h-4 w-4 rounded accent-[var(--accent)]"
-          />
-          <span>`예약/` 폴더 PDF 바우처 · E-ticket · 이미지도 함께 오프라인 저장</span>
-        </label>
-
-        {offlinePack.active && (
-          <div className="mt-3 space-y-1.5">
-            <div className="flex items-center justify-between text-xs text-[var(--muted)]">
-              <span>{offlinePack.phase}</span>
-              <span className="font-mono">
-                {offlinePack.done}/{offlinePack.total} ({progressPct}%)
-              </span>
-            </div>
-            <div className="h-2 overflow-hidden rounded-full bg-[var(--surface-subtle)]">
-              <div
-                className="h-full rounded-full bg-[var(--trip)] transition-all"
-                style={{ width: `${progressPct}%` }}
-              />
-            </div>
-          </div>
-        )}
-
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            disabled={!isConnected || !isOnline || offlinePack.active}
-            onClick={() => void startOfflinePack(includeVouchers)}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--trip)] px-4 py-2 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-40"
-          >
-            {offlinePack.active ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Download className="h-3.5 w-3.5" />
-            )}
-            오프라인 팩 지금 받기
-          </button>
-
           <button
             type="button"
             disabled={!isConnected || !isOnline || isSyncing}

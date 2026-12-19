@@ -64,6 +64,11 @@ const PAGES_BASE = '/vault-pocket/';
 
 export default defineConfig(({ command }) => {
   const base = process.env.VAULT_POCKET_BASE ?? (command === 'build' ? PAGES_BASE : '/');
+  const escapedBase = base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const navigateFallbackDenylist = [
+    /^\/api\//,
+    ...(base !== '/' ? [new RegExp(`^${escapedBase}api\\/`)] : []),
+  ];
 
   return {
     base,
@@ -150,7 +155,7 @@ export default defineConfig(({ command }) => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
-          navigateFallbackDenylist: [/^\/api\//],
+          navigateFallbackDenylist,
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           cleanupOutdatedCaches: true,
           skipWaiting: true,

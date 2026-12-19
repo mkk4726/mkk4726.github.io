@@ -17,6 +17,7 @@ import {
   Save,
   Star,
   Undo2,
+  WifiOff,
 } from 'lucide-react';
 import type { CachedNote, WorkspaceTab } from '../types';
 import { useVault } from '../hooks/useVault';
@@ -385,6 +386,10 @@ export const ObsidianPane: React.FC<ObsidianPaneProps> = ({
 
   const isPinned = pinnedPaths.includes(tab.path);
   const pendingOp = pendingOps.find((op) => op.path === tab.path);
+  const existsInTree = useMemo(
+    () => treeEntries.some((e) => e.path === tab.path),
+    [treeEntries, tab.path],
+  );
   const pathParts = tab.path.split('/');
   const fileName = pathParts[pathParts.length - 1] ?? tab.path;
   const title = fileName.replace(/\.(md|base)$/i, '');
@@ -529,31 +534,61 @@ export const ObsidianPane: React.FC<ObsidianPaneProps> = ({
             노트 불러오는 중...
           </div>
         ) : !note ? (
-          <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-7 text-center">
-            <p className="text-sm font-semibold text-[var(--ink)]">아직 생성되지 않은 노트입니다</p>
-            <p className="mt-1 break-all text-xs text-[var(--muted)]">{tab.path}</p>
-            <div className="mt-4 flex justify-center">
-              {dailyDateISO ? (
-                <button
-                  type="button"
-                  onClick={handleCreateDaily}
-                  className="inline-flex items-center gap-1.5 rounded-2xl bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-white active:scale-95"
-                >
-                  <FilePlus2 className="h-4 w-4" />
-                  하루기록 {dailyDateISO} 만들기
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={handleCreateEmptyNote}
-                  className="inline-flex items-center gap-1.5 rounded-2xl bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-white active:scale-95"
-                >
-                  <FilePlus2 className="h-4 w-4" />
-                  새 노트 만들기
-                </button>
+          existsInTree ? (
+            <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-7 text-center">
+              <WifiOff className="mx-auto mb-2.5 h-6 w-6 text-amber-500" />
+              <p className="text-sm font-semibold text-[var(--ink)]">
+                {isOnline
+                  ? '노트를 불러오지 못했습니다'
+                  : '오프라인이라 아직 받아오지 못한 노트입니다'}
+              </p>
+              <p className="mt-1 break-all text-xs text-[var(--muted)]">{tab.path}</p>
+              <p className="mt-2 text-xs text-[var(--muted)]">
+                {isOnline
+                  ? '네트워크 상태를 확인한 뒤 다시 시도해 주세요.'
+                  : '온라인에 연결되면 원격 내용을 자동으로 불러옵니다.'}
+              </p>
+              {isOnline && isConnected && (
+                <div className="mt-4 flex justify-center">
+                  <button
+                    type="button"
+                    disabled={refreshing}
+                    onClick={() => void handleRefreshRemote()}
+                    className="inline-flex items-center gap-1.5 rounded-2xl bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-white active:scale-95 disabled:opacity-50"
+                  >
+                    <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
+                    다시 불러오기
+                  </button>
+                </div>
               )}
             </div>
-          </div>
+          ) : (
+            <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--surface)] p-7 text-center">
+              <p className="text-sm font-semibold text-[var(--ink)]">아직 생성되지 않은 노트입니다</p>
+              <p className="mt-1 break-all text-xs text-[var(--muted)]">{tab.path}</p>
+              <div className="mt-4 flex justify-center">
+                {dailyDateISO ? (
+                  <button
+                    type="button"
+                    onClick={handleCreateDaily}
+                    className="inline-flex items-center gap-1.5 rounded-2xl bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-white active:scale-95"
+                  >
+                    <FilePlus2 className="h-4 w-4" />
+                    하루기록 {dailyDateISO} 만들기
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleCreateEmptyNote}
+                    className="inline-flex items-center gap-1.5 rounded-2xl bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-white active:scale-95"
+                  >
+                    <FilePlus2 className="h-4 w-4" />
+                    새 노트 만들기
+                  </button>
+                )}
+              </div>
+            </div>
+          )
         ) : isBaseFile && tab.viewMode !== 'source' ? (
           <div className="pb-16">
             <BaseView basePath={tab.path} />

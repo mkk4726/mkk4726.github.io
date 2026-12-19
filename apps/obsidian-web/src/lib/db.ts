@@ -33,6 +33,28 @@ const LAST_TREE_SHA_KEY = 'last_tree_sha';
 const LAST_SYNC_AT_KEY = 'last_sync_at';
 const PINNED_KEY = 'pinned_paths';
 const RECENT_KEY = 'recent_paths';
+const SERVER_SESSION_KEY = 'server_proxy_session';
+
+export interface PersistedServerSession {
+  confirmed: boolean;
+  viewerName: string;
+}
+
+export async function loadServerSession(): Promise<PersistedServerSession> {
+  const rec = await db.meta.get(SERVER_SESSION_KEY);
+  if (!rec || typeof rec.value !== 'object' || rec.value === null) {
+    return { confirmed: false, viewerName: '' };
+  }
+  const val = rec.value as Partial<PersistedServerSession>;
+  return {
+    confirmed: Boolean(val.confirmed),
+    viewerName: typeof val.viewerName === 'string' ? val.viewerName : '',
+  };
+}
+
+export async function saveServerSession(session: PersistedServerSession): Promise<void> {
+  await db.meta.put({ key: SERVER_SESSION_KEY, value: session });
+}
 
 export async function loadConfig(): Promise<VaultConfig> {
   const rec = await db.meta.get(CONFIG_KEY);

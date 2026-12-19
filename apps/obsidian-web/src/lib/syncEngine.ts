@@ -1,7 +1,6 @@
 import type {
   CachedAsset,
   CachedNote,
-  OfflinePackProgress,
   PendingOp,
   TreeEntry,
   VaultConfig,
@@ -55,26 +54,43 @@ export function buildTreeEntryFromPath(
 }
 
 /**
+ * Resets any pending ops left in 'syncing' state (e.g. from an abrupt app termination) back to 'queued'.
+ */
+export async function recoverStuckSyncingOps(): Promise<number> {
+  const all = await db.pendingOps.toArray();
+  const stuck = all.filter((op) => op.status === 'syncing');
+  if (stuck.length === 0) return 0;
+
+  await db.transaction('rw', [db.pendingOps], async () => {
+    for (const op of stuck) {
+      await db.pendingOps.update(op.path, { status: 'queued' });
+    }
+  });
+  return stuck.length;
+}
+
+/**
  * Incrementally syncs the GitHub repository tree metadata into IndexedDB.
- * Invalidates cached notes whose remote SHA changed (unless they have a pending local edit).
+ * Keeps stale cached notes readable offline instead of deleting them; only removes notes deleted remotely.
  */
 export async function syncTreeMetadata(
   config: VaultConfig,
   useServerProxy: boolean,
   force = false,
-): Promise<{ changed: boolean; count: number; truncated: boolean }> {
+): Promise<{ changed: boolean; count: number; truncated: boolean; stalePaths: string[] }> {
   const latestTreeSha = await fetchBranchTreeSha(config, useServerProxy);
   const lastTreeSha = await getLastTreeSha();
 
   if (!force && lastTreeSha === latestTreeSha) {
     const count = await db.treeIndex.count();
     if (count > 0) {
-      return { changed: false, count, truncated: false };
+      return { changed: false, count, truncated: false, stalePaths: [] };
     }
   }
 
   const { entries, truncated } = await fetchVaultTree(config, latestTreeSha, useServerProxy);
   const entryMap = new Map(entries.map((e) => [e.path, e]));
+  const stalePaths: string[] = [];
 
   await db.transaction('rw', [db.treeIndex, db.noteCache, db.pendingOps], async () => {
     const pendingOps = await db.pendingOps.toArray();
@@ -89,23 +105,25 @@ export async function syncTreeMetadata(
     await db.treeIndex.bulkPut([...entries, ...localOnly]);
 
     const cachedNotes = await db.noteCache.toArray();
-    const stalePaths: string[] = [];
+    const deletedPaths: string[] = [];
 
     for (const note of cachedNotes) {
       if (pendingSet.has(note.path)) continue;
       const latest = entryMap.get(note.path);
-      if (!latest || latest.sha !== note.remoteSha) {
+      if (!latest) {
+        deletedPaths.push(note.path);
+      } else if (latest.sha !== note.remoteSha) {
         stalePaths.push(note.path);
       }
     }
 
-    if (stalePaths.length > 0) {
-      await db.noteCache.bulkDelete(stalePaths);
+    if (deletedPaths.length > 0) {
+      await db.noteCache.bulkDelete(deletedPaths);
     }
   });
 
   await setLastTreeSha(latestTreeSha);
-  return { changed: true, count: entries.length, truncated };
+  return { changed: true, count: entries.length, truncated, stalePaths };
 }
 
 /**
@@ -500,86 +518,186 @@ export async function resolveConflict(
   return copyPath;
 }
 
+const VOUCHER_ASSET_EXTS = new Set(['pdf', 'png', 'jpg', 'jpeg', 'webp']);
+
+export interface PrefetchTargets {
+  notes: TreeEntry[];
+  assets: TreeEntry[];
+}
+
+export interface PrefetchSelectionState {
+  /** Map of cached note path -> cached remoteSha */
+  cachedNotes?: ReadonlyMap<string, string>;
+  /** Map of cached asset path -> cached remoteSha */
+  cachedAssets?: ReadonlyMap<string, string>;
+  /** Paths with pending local edits (must not be overwritten by prefetch) */
+  pendingPaths?: ReadonlySet<string>;
+}
+
 /**
- * Downloads the high-priority Offline Pack into IndexedDB with bounded concurrency.
+ * Pure target selector for background offline prefetch.
+ * Selects:
+ * - Stale already-cached notes whose remote SHA changed
+ * - Trip folder markdown notes
+ * - Most recent 30 daily notes
+ * - Current month task notes
+ * - Trip reservation voucher assets (PDF/images)
+ * Skips items already up-to-date in cache and notes with pending local edits.
  */
-export async function downloadOfflinePack(
+export function selectPrefetchTargets(
+  allEntries: TreeEntry[],
+  config: Pick<VaultConfig, 'tripFolder' | 'dailyFolder' | 'tasksFolder'>,
+  yearMonth: string,
+  state?: PrefetchSelectionState,
+): PrefetchTargets {
+  const cachedNotes = state?.cachedNotes;
+  const cachedAssets = state?.cachedAssets;
+  const pendingPaths = state?.pendingPaths;
+
+  const tripRoot = config.tripFolder.replace(/^\/+|\/+$/g, '');
+  const dailyRoot = config.dailyFolder.replace(/^\/+|\/+$/g, '');
+  const tasksRoot = config.tasksFolder.replace(/^\/+|\/+$/g, '');
+
+  const tripPrefix = tripRoot ? `${tripRoot}/` : '';
+  const voucherPrefix = tripRoot ? `${tripRoot}/예약/` : '예약/';
+  const dailyPrefix = dailyRoot ? `${dailyRoot}/` : '';
+  const tasksMonthPrefix = tasksRoot ? `${tasksRoot}/${yearMonth}/` : `${yearMonth}/`;
+
+  const entryByPath = new Map(allEntries.map((e) => [e.path, e]));
+  const noteTargetsMap = new Map<string, TreeEntry>();
+
+  const addNoteIfNeeded = (entry: TreeEntry | undefined) => {
+    if (!entry || !entry.sha) return;
+    if (pendingPaths?.has(entry.path)) return;
+    if (cachedNotes?.get(entry.path) === entry.sha) return;
+    noteTargetsMap.set(entry.path, entry);
+  };
+
+  // 1. Refresh any stale already-cached notes first
+  if (cachedNotes) {
+    for (const [path, cachedSha] of cachedNotes.entries()) {
+      const entry = entryByPath.get(path);
+      if (entry && entry.sha && entry.sha !== cachedSha) {
+        addNoteIfNeeded(entry);
+      }
+    }
+  }
+
+  // 2. Trip folder notes
+  if (tripPrefix) {
+    for (const e of allEntries) {
+      if (e.ext === 'md' && e.path.startsWith(tripPrefix)) {
+        addNoteIfNeeded(e);
+      }
+    }
+  }
+
+  // 3. Recent 30 daily notes
+  if (dailyPrefix) {
+    const recentDaily = allEntries
+      .filter((e) => e.ext === 'md' && e.path.startsWith(dailyPrefix))
+      .sort((a, b) => b.path.localeCompare(a.path))
+      .slice(0, 30);
+    for (const e of recentDaily) {
+      addNoteIfNeeded(e);
+    }
+  }
+
+  // 4. Current month tasks
+  for (const e of allEntries) {
+    if (e.ext === 'md' && e.path.startsWith(tasksMonthPrefix)) {
+      addNoteIfNeeded(e);
+    }
+  }
+
+  // 5. Reservation voucher assets
+  const assets: TreeEntry[] = [];
+  for (const e of allEntries) {
+    if (!e.sha) continue;
+    if (!e.path.startsWith(voucherPrefix)) continue;
+    if (!VOUCHER_ASSET_EXTS.has(e.ext.toLowerCase())) continue;
+    if (cachedAssets?.get(e.path) === e.sha) continue;
+    assets.push(e);
+  }
+
+  return {
+    notes: [...noteTargetsMap.values()],
+    assets,
+  };
+}
+
+let prefetchInFlight: Promise<{ notesCount: number; assetsCount: number }> | null = null;
+
+/**
+ * Quietly prefetches priority notes, stale cached notes, and reservation vouchers in the background
+ * with bounded concurrency. Never throws and prevents concurrent runs.
+ */
+export function prefetchPriorityCache(
   config: VaultConfig,
   yearMonth: string,
-  includeVouchers: boolean,
   useServerProxy: boolean,
-  onProgress: (p: OfflinePackProgress) => void,
 ): Promise<{ notesCount: number; assetsCount: number }> {
-  onProgress({ active: true, phase: '트리 인덱스 확인 중...', done: 0, total: 1 });
-  await syncTreeMetadata(config, useServerProxy, false);
+  if (prefetchInFlight) return prefetchInFlight;
 
-  const allEntries = await db.treeIndex.toArray();
-  const tripPrefix = `${config.tripFolder}/`;
-  const voucherPrefix = `${config.tripFolder}/예약/`;
-  const dailyPrefix = `${config.dailyFolder}/`;
-  const tasksMonthPrefix = `${config.tasksFolder}/${yearMonth}/`;
-
-  const tripNotes = allEntries.filter((e) => e.path.startsWith(tripPrefix) && e.ext === 'md');
-  const recentDailyNotes = allEntries
-    .filter((e) => e.path.startsWith(dailyPrefix) && e.ext === 'md')
-    .sort((a, b) => b.path.localeCompare(a.path))
-    .slice(0, 30);
-  const monthTasks = allEntries.filter((e) => e.path.startsWith(tasksMonthPrefix) && e.ext === 'md');
-
-  const noteTargetsMap = new Map<string, TreeEntry>();
-  for (const e of [...tripNotes, ...recentDailyNotes, ...monthTasks]) {
-    noteTargetsMap.set(e.path, e);
-  }
-  const noteTargets = [...noteTargetsMap.values()];
-
-  const assetTargets = includeVouchers
-    ? allEntries.filter(
-        (e) =>
-          e.path.startsWith(voucherPrefix) &&
-          ['pdf', 'png', 'jpg', 'jpeg', 'webp'].includes(e.ext),
-      )
-    : [];
-
-  const total = noteTargets.length + assetTargets.length;
-  let done = 0;
-
-  async function runPool<T>(items: T[], concurrency: number, worker: (item: T) => Promise<void>) {
-    let idx = 0;
-    const runners = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
-      while (idx < items.length) {
-        const current = items[idx++];
-        await worker(current);
-      }
-    });
-    await Promise.all(runners);
-  }
-
-  onProgress({ active: true, phase: '영국여행 · 하루기록 · 할 일 노트 저장 중...', done, total });
-  await runPool(noteTargets, 5, async (entry) => {
+  const run = (async () => {
+    let notesCount = 0;
+    let assetsCount = 0;
     try {
-      await loadNote(config, entry.path, useServerProxy);
+      if (!hasAuth(config, useServerProxy) || !navigator.onLine) {
+        return { notesCount, assetsCount };
+      }
+
+      const [allEntries, cachedNotesArr, cachedAssetsArr, pendingOpsArr] = await Promise.all([
+        db.treeIndex.toArray(),
+        db.noteCache.toArray(),
+        db.assetCache.toArray(),
+        db.pendingOps.toArray(),
+      ]);
+
+      const { notes, assets } = selectPrefetchTargets(allEntries, config, yearMonth, {
+        cachedNotes: new Map(cachedNotesArr.map((n) => [n.path, n.remoteSha])),
+        cachedAssets: new Map(cachedAssetsArr.map((a) => [a.path, a.remoteSha])),
+        pendingPaths: new Set(pendingOpsArr.map((p) => p.path)),
+      });
+
+      async function runPool<T>(items: T[], concurrency: number, worker: (item: T) => Promise<void>) {
+        let idx = 0;
+        const runners = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+          while (idx < items.length) {
+            if (!navigator.onLine) break;
+            const current = items[idx++];
+            await worker(current);
+          }
+        });
+        await Promise.all(runners);
+      }
+
+      await runPool(notes, 4, async (entry) => {
+        try {
+          const loaded = await loadNote(config, entry.path, useServerProxy);
+          if (loaded) notesCount++;
+        } catch {
+          // Silently ignore individual prefetch failures
+        }
+      });
+
+      await runPool(assets, 2, async (entry) => {
+        try {
+          const loaded = await loadBinaryAsset(config, entry, useServerProxy);
+          if (loaded) assetsCount++;
+        } catch {
+          // Silently ignore individual voucher prefetch failures
+        }
+      });
     } catch {
-      // continue downloading remaining files
-    } finally {
-      done++;
-      onProgress({ active: true, phase: '영국여행 · 하루기록 · 할 일 노트 저장 중...', done, total });
+      // Background prefetch must never disrupt app operation
     }
+    return { notesCount, assetsCount };
+  })();
+
+  prefetchInFlight = run.finally(() => {
+    prefetchInFlight = null;
   });
 
-  if (assetTargets.length > 0) {
-    onProgress({ active: true, phase: '예약 PDF · 이미지 바우처 오프라인 저장 중...', done, total });
-    await runPool(assetTargets, 3, async (entry) => {
-      try {
-        await loadBinaryAsset(config, entry, useServerProxy);
-      } catch {
-        // continue downloading remaining vouchers
-      } finally {
-        done++;
-        onProgress({ active: true, phase: '예약 PDF · 이미지 바우처 오프라인 저장 중...', done, total });
-      }
-    });
-  }
-
-  onProgress({ active: false, phase: '완료', done: total, total });
-  return { notesCount: noteTargets.length, assetsCount: assetTargets.length };
+  return prefetchInFlight;
 }

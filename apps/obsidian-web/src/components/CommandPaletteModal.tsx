@@ -5,7 +5,6 @@ import {
   Code2,
   Columns2,
   Command,
-  Download,
   FilePlus2,
   FileText,
   Moon,
@@ -60,7 +59,6 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     setTabViewMode,
     splitActiveTab,
     syncNow,
-    startOfflinePack,
     updateConfig,
     pushToast,
   } = useVault();
@@ -132,12 +130,6 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         run: () => void syncNow(true),
       },
       {
-        id: 'offline-pack',
-        label: 'Offline: 여행 & 데일리 오프라인 팩 다운로드',
-        icon: Download,
-        run: () => void startOfflinePack(true),
-      },
-      {
         id: 'theme-toggle',
         label: `Appearance: 테마 전환 (${config.theme === 'dark' ? '라이트' : '다크'})`,
         icon: config.theme === 'dark' ? Sun : Moon,
@@ -161,7 +153,6 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       openDailyNote,
       setTabViewMode,
       splitActiveTab,
-      startOfflinePack,
       syncNow,
       updateConfig,
     ],

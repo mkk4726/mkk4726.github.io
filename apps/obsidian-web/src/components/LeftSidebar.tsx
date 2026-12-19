@@ -575,7 +575,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
               </div>
             ) : tags.length === 0 ? (
               <p className="px-1 text-xs text-[var(--muted)]">
-                캐시된 노트에서 발견된 태그가 아직 없습니다. 노트를 열거나 오프라인 팩을 받으면 태그가 자동으로 집계됩니다.
+                캐시된 노트에서 발견된 태그가 아직 없습니다. 노트를 열거나 동기화가 완료되면 태그가 자동으로 집계됩니다.
               </p>
             ) : (
               <div className="space-y-0.5">

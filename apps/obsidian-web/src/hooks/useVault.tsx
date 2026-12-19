@@ -2,7 +2,6 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import type {
   CachedAsset,
   CachedNote,
-  OfflinePackProgress,
   PendingOp,
   TaskNoteItem,
   ToastMessage,
@@ -19,16 +18,19 @@ import {
   getPinnedPaths,
   getRecentPaths,
   loadConfig,
+  loadServerSession,
   pushRecentPath,
   saveConfig,
+  saveServerSession,
   setPinnedPaths,
 } from '../lib/db';
 import { fetchServerVaultStatus } from '../lib/github';
 import {
-  downloadOfflinePack,
   flushPendingOps,
   loadBinaryAsset,
   loadNote,
+  prefetchPriorityCache,
+  recoverStuckSyncingOps,
   resolveConflict,
   saveNoteOptimistic,
   syncTreeMetadata,
@@ -114,7 +116,6 @@ interface VaultContextValue {
   pinnedPaths: string[];
   vaultBookmarks: BookmarkItem[];
   recentPaths: string[];
-  offlinePack: OfflinePackProgress;
 
   // Obsidian multi-tab & split workspace
   tabs: WorkspaceTab[];
@@ -172,7 +173,6 @@ interface VaultContextValue {
   getAsset: (entry: TreeEntry) => Promise<CachedAsset | null>;
   togglePin: (path: string) => Promise<void>;
   syncNow: (forceTree?: boolean) => Promise<void>;
-  startOfflinePack: (includeVouchers: boolean) => Promise<void>;
   resolveConflictOp: (
     path: string,
     resolution: 'keep_local' | 'use_remote' | 'save_copy',
@@ -198,12 +198,7 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [pinnedPaths, setPinnedPathsState] = useState<string[]>([]);
   const [vaultBookmarks, setVaultBookmarks] = useState<BookmarkItem[]>([]);
   const [recentPaths, setRecentPathsState] = useState<string[]>([]);
-  const [offlinePack, setOfflinePack] = useState<OfflinePackProgress>({
-    active: false,
-    phase: '',
-    done: 0,
-    total: 0,
-  });
+  const [offlineCacheOnly, setOfflineCacheOnly] = useState(false);
 
   // Multi-tab Obsidian workspace
   const [tabs, setTabs] = useState<WorkspaceTab[]>(() => {
@@ -248,9 +243,18 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const sampleRef = useRef<ReturnType<typeof buildSampleVault> | null>(null);
   const configRef = useRef<VaultConfig>(DEFAULT_CONFIG);
   const serverConfiguredRef = useRef(false);
+  const offlineCacheOnlyRef = useRef(false);
   const toastIdRef = useRef(1);
   const flushTimerRef = useRef<number | null>(null);
   const seqRef = useRef(1);
+
+  const isRealVaultMode = useCallback(
+    () =>
+      serverConfiguredRef.current ||
+      Boolean(configRef.current.pat.trim()) ||
+      offlineCacheOnlyRef.current,
+    [],
+  );
 
   // Ensure activeTabId always points to a valid tab
   const resolvedActiveTabId = useMemo(() => {
@@ -286,7 +290,9 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     ? 'server'
     : config.pat.trim()
       ? 'pat'
-      : 'sample';
+      : offlineCacheOnly
+        ? 'server'
+        : 'sample';
   const isConnected = authSource !== 'sample';
 
   const pushToast = useCallback((text: string, tone: ToastMessage['tone'] = 'info') => {
@@ -348,25 +354,60 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   }, [config.theme]);
 
+  const triggerBackgroundPrefetch = useCallback(
+    (cfg: VaultConfig, useServer: boolean) => {
+      if (!navigator.onLine || (!useServer && !cfg.pat.trim())) return;
+      const ym = getYearMonth(formatDateISO(new Date(), cfg.timezone));
+      void prefetchPriorityCache(cfg, ym, useServer).then(async (res) => {
+        if (res.notesCount > 0 || res.assetsCount > 0) {
+          await refreshLocalMeta(true);
+          if (res.notesCount > 0) {
+            setNoteRevision((r) => r + 1);
+          }
+        }
+      });
+    },
+    [refreshLocalMeta],
+  );
+
   // Initial hydration + check Cursor server-side secret proxy status
   useEffect(() => {
     let active = true;
     (async () => {
-      const [cfg, pins, recents, serverStatus] = await Promise.all([
+      if (typeof navigator !== 'undefined' && navigator.storage?.persist) {
+        void navigator.storage.persist().catch(() => {
+          // Best-effort storage persistence request
+        });
+      }
+
+      await recoverStuckSyncingOps();
+
+      const [cfg, pins, recents, persistedServer, serverStatus] = await Promise.all([
         loadConfig(),
         getPinnedPaths(),
         getRecentPaths(),
+        loadServerSession(),
         navigator.onLine ? fetchServerVaultStatus() : Promise.resolve(null),
       ]);
       if (!active) return;
 
-      const srvReady = Boolean(serverStatus?.configured);
+      let srvReady = false;
+      let nextViewerName = '';
+      if (serverStatus !== null) {
+        srvReady = Boolean(serverStatus.configured);
+        nextViewerName = serverStatus.viewerName ?? '';
+        await saveServerSession({ confirmed: srvReady, viewerName: nextViewerName });
+      } else if (persistedServer.confirmed) {
+        srvReady = true;
+        nextViewerName = persistedServer.viewerName;
+      }
+
       serverConfiguredRef.current = srvReady;
       setServerConfigured(srvReady);
-      setViewerName(serverStatus?.viewerName ?? '');
+      setViewerName(nextViewerName);
 
       const mergedCfg: VaultConfig =
-        srvReady && serverStatus
+        serverStatus?.configured
           ? {
               ...cfg,
               owner: serverStatus.owner,
@@ -376,14 +417,32 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             }
           : cfg;
 
+      if (
+        serverStatus?.configured &&
+        (cfg.owner !== mergedCfg.owner ||
+          cfg.repo !== mergedCfg.repo ||
+          cfg.branch !== mergedCfg.branch ||
+          cfg.vaultRoot !== mergedCfg.vaultRoot)
+      ) {
+        await saveConfig(mergedCfg);
+      }
+
       configRef.current = mergedCfg;
       setConfig(mergedCfg);
       setPinnedPathsState(pins);
       setRecentPathsState(recents);
 
-      const cachedTreeCount = await db.treeIndex.count();
-      const connected =
-        srvReady || Boolean(mergedCfg.pat.trim()) || (!navigator.onLine && cachedTreeCount > 0);
+      const [cachedTreeCount, cachedNoteCount, pendingCount] = await Promise.all([
+        db.treeIndex.count(),
+        db.noteCache.count(),
+        db.pendingOps.count(),
+      ]);
+      const hasLocalCache = cachedTreeCount > 0 || cachedNoteCount > 0 || pendingCount > 0;
+      const cacheOnlyFallback = !srvReady && !mergedCfg.pat.trim() && !navigator.onLine && hasLocalCache;
+      offlineCacheOnlyRef.current = cacheOnlyFallback;
+      setOfflineCacheOnly(cacheOnlyFallback);
+
+      const connected = srvReady || Boolean(mergedCfg.pat.trim()) || cacheOnlyFallback;
       await refreshLocalMeta(connected);
       setReady(true);
 
@@ -396,6 +455,7 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           if (active) {
             await refreshLocalMeta(true);
             setNoteRevision((r) => r + 1);
+            triggerBackgroundPrefetch(mergedCfg, srvReady);
           }
         } catch {
           // Stay usable on local cache if remote call fails on boot
@@ -410,7 +470,7 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return () => {
       active = false;
     };
-  }, [loadObsidianBookmarks, refreshLocalMeta]);
+  }, [loadObsidianBookmarks, refreshLocalMeta, triggerBackgroundPrefetch]);
 
   const scheduleFlush = useCallback(
     (delayMs = 400) => {
@@ -441,27 +501,85 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [pushToast, refreshLocalMeta],
   );
 
+  const refreshServerStatus = useCallback(async (): Promise<boolean> => {
+    const status = await fetchServerVaultStatus();
+    if (status === null) {
+      return serverConfiguredRef.current;
+    }
+    const srvReady = Boolean(status.configured);
+    serverConfiguredRef.current = srvReady;
+    setServerConfigured(srvReady);
+    setViewerName(status.viewerName ?? '');
+    if (srvReady) {
+      offlineCacheOnlyRef.current = false;
+      setOfflineCacheOnly(false);
+    }
+    await saveServerSession({ confirmed: srvReady, viewerName: status.viewerName ?? '' });
+    if (srvReady) {
+      const next = {
+        ...configRef.current,
+        owner: status.owner,
+        repo: status.repo,
+        branch: status.branch,
+        vaultRoot: status.vaultRoot,
+      };
+      configRef.current = next;
+      setConfig(next);
+      await saveConfig(next);
+      await refreshLocalMeta(true);
+      void loadObsidianBookmarks(next, true);
+      setNoteRevision((r) => r + 1);
+    }
+    return srvReady;
+  }, [loadObsidianBookmarks, refreshLocalMeta]);
+
   useEffect(() => {
     const handleOnline = () => {
       setIsOnline(true);
-      if (serverConfiguredRef.current || configRef.current.pat.trim()) {
-        pushToast('온라인 복귀 — 대기 중인 변경을 동기화합니다.', 'info');
-        scheduleFlush(200);
-      }
+      void (async () => {
+        if (!configRef.current.pat.trim()) {
+          await refreshServerStatus();
+        }
+        const cfg = configRef.current;
+        const useServer = serverConfiguredRef.current;
+        if (useServer || cfg.pat.trim()) {
+          pushToast('온라인 복귀 — 대기 중인 변경을 동기화합니다.', 'info');
+          setIsSyncing(true);
+          try {
+            const outcome = await flushPendingOps(cfg, useServer);
+            await syncTreeMetadata(cfg, useServer, false);
+            await refreshLocalMeta(true);
+            setNoteRevision((r) => r + 1);
+            if (outcome.autoMerged > 0) {
+              pushToast(`원격 변경과 자동 병합하여 ${outcome.autoMerged}건 동기화했습니다.`, 'success');
+            } else if (outcome.conflicts > 0) {
+              pushToast('원격 파일과 충돌이 있습니다. 설정에서 충돌을 해결해 주세요.', 'warning');
+            }
+            triggerBackgroundPrefetch(cfg, useServer);
+          } catch {
+            // Retry flush via scheduled timer if immediate online burst failed
+            scheduleFlush(1500);
+          } finally {
+            setIsSyncing(false);
+          }
+        }
+      })();
     };
     const handleOffline = () => {
       setIsOnline(false);
       pushToast('오프라인 모드 — 변경사항은 로컬에 안전하게 보관됩니다.', 'warning');
     };
     const handleVisibility = () => {
-      if (
-        document.visibilityState === 'visible' &&
-        navigator.onLine &&
-        (serverConfiguredRef.current || configRef.current.pat.trim())
-      ) {
-        void db.pendingOps.count().then((cnt) => {
-          if (cnt > 0) scheduleFlush(300);
-        });
+      if (document.visibilityState === 'visible' && navigator.onLine) {
+        void (async () => {
+          if (!serverConfiguredRef.current && !configRef.current.pat.trim() && offlineCacheOnlyRef.current) {
+            await refreshServerStatus();
+          }
+          if (serverConfiguredRef.current || configRef.current.pat.trim()) {
+            const cnt = await db.pendingOps.count();
+            if (cnt > 0) scheduleFlush(300);
+          }
+        })();
       }
     };
 
@@ -473,7 +591,7 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       window.removeEventListener('offline', handleOffline);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [pushToast, scheduleFlush]);
+  }, [pushToast, refreshLocalMeta, refreshServerStatus, scheduleFlush, triggerBackgroundPrefetch]);
 
   // Multi-tab workspace actions
   const openTab = useCallback(
@@ -626,30 +744,6 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setInsertTextRequest({ tabId, text, seq: seqRef.current++ });
   }, []);
 
-  const refreshServerStatus = useCallback(async (): Promise<boolean> => {
-    const status = await fetchServerVaultStatus();
-    const srvReady = Boolean(status?.configured);
-    serverConfiguredRef.current = srvReady;
-    setServerConfigured(srvReady);
-    setViewerName(status?.viewerName ?? '');
-    if (srvReady && status) {
-      const next = {
-        ...configRef.current,
-        owner: status.owner,
-        repo: status.repo,
-        branch: status.branch,
-        vaultRoot: status.vaultRoot,
-      };
-      configRef.current = next;
-      setConfig(next);
-      await saveConfig(next);
-      await refreshLocalMeta(true);
-      void loadObsidianBookmarks(next, true);
-      setNoteRevision((r) => r + 1);
-    }
-    return srvReady;
-  }, [loadObsidianBookmarks, refreshLocalMeta]);
-
   /**
    * Tries to push queued edits before an action that clears local caches.
    * Returns false if unsynced edits remain and the user declined to discard them.
@@ -719,12 +813,9 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const getNote = useCallback(async (path: string, forceRemote = false): Promise<CachedNote | null> => {
     const cfg = configRef.current;
     const useServer = serverConfiguredRef.current;
-    if (!useServer && !cfg.pat.trim()) {
-      const cachedCount = await db.treeIndex.count();
-      if (navigator.onLine || cachedCount === 0) {
-        if (!sampleRef.current) sampleRef.current = buildSampleVault();
-        return sampleRef.current.notes[path] ?? null;
-      }
+    if (!isRealVaultMode()) {
+      if (!sampleRef.current) sampleRef.current = buildSampleVault();
+      return sampleRef.current.notes[path] ?? null;
     }
     const note = await loadNote(cfg, path, useServer, { forceRemote });
     if (note) {
@@ -736,23 +827,21 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       });
     }
     return note;
-  }, []);
+  }, [isRealVaultMode]);
 
   const getAllCachedNotes = useCallback(async (): Promise<CachedNote[]> => {
-    const cfg = configRef.current;
-    const useServer = serverConfiguredRef.current;
-    if (!useServer && !cfg.pat.trim()) {
+    if (!isRealVaultMode()) {
       const sample = sampleRef.current ?? buildSampleVault();
       return Object.values(sample.notes);
     }
     return db.noteCache.toArray();
-  }, []);
+  }, [isRealVaultMode]);
 
   const loadNotesForPaths = useCallback(async (paths: string[]): Promise<CachedNote[]> => {
     if (paths.length === 0) return [];
     const cfg = configRef.current;
     const useServer = serverConfiguredRef.current;
-    if (!useServer && !cfg.pat.trim()) {
+    if (!isRealVaultMode()) {
       const sample = sampleRef.current ?? buildSampleVault();
       return paths
         .map((p) => sample.notes[p])
@@ -800,16 +889,15 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return paths
       .map((p) => byPath.get(p))
       .filter((n): n is CachedNote => Boolean(n));
-  }, []);
+  }, [isRealVaultMode]);
 
   const saveNote = useCallback(
     async (path: string, content: string, commitMessage?: string): Promise<CachedNote> => {
       const cfg = configRef.current;
-      const useServer = serverConfiguredRef.current;
       const baseName = path.split('/').pop() ?? path;
       const msg = commitMessage ?? `web: update ${baseName}`;
 
-      if (!useServer && !cfg.pat.trim()) {
+      if (!isRealVaultMode()) {
         if (!sampleRef.current) sampleRef.current = buildSampleVault();
         const note: CachedNote = {
           path,
@@ -854,7 +942,7 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
       return note;
     },
-    [pushToast, refreshLocalMeta, scheduleFlush],
+    [isRealVaultMode, pushToast, refreshLocalMeta, scheduleFlush],
   );
 
   const toggleCheckbox = useCallback(
@@ -904,7 +992,7 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const ym = getYearMonth(dateISO);
     const folderPrefix = `${cfg.tasksFolder.replace(/\/+$/, '')}/${ym}/`;
 
-    if (!useServer && !cfg.pat.trim()) {
+    if (!isRealVaultMode()) {
       if (!sampleRef.current) sampleRef.current = buildSampleVault();
       const items: TaskNoteItem[] = [];
       for (const [path, note] of Object.entries(sampleRef.current.notes)) {
@@ -973,7 +1061,7 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
 
     return sortTasks(items);
-  }, []);
+  }, [isRealVaultMode]);
 
   const updateTaskStatus = useCallback(
     async (taskPath: string, nextStatus: string) => {
@@ -989,7 +1077,7 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const getAsset = useCallback(async (entry: TreeEntry): Promise<CachedAsset | null> => {
     const cfg = configRef.current;
     const useServer = serverConfiguredRef.current;
-    if (!useServer && !cfg.pat.trim()) {
+    if (!isRealVaultMode()) {
       if (!sampleRef.current) sampleRef.current = buildSampleVault();
       return sampleRef.current.assets[entry.path] ?? null;
     }
@@ -1003,7 +1091,7 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       });
     }
     return asset;
-  }, []);
+  }, [isRealVaultMode]);
 
   const togglePin = useCallback(async (path: string) => {
     setPinnedPathsState((prev) => {
@@ -1049,45 +1137,15 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         } else {
           pushToast('이미 최신 상태입니다.', 'info');
         }
+
+        triggerBackgroundPrefetch(cfg, useServer);
       } catch (err) {
         pushToast(err instanceof Error ? err.message : '동기화 실패', 'error');
       } finally {
         setIsSyncing(false);
       }
     },
-    [loadObsidianBookmarks, pushToast, refreshLocalMeta, refreshServerStatus],
-  );
-
-  const startOfflinePack = useCallback(
-    async (includeVouchers: boolean) => {
-      const cfg = configRef.current;
-      const useServer = serverConfiguredRef.current;
-      if (!useServer && !cfg.pat.trim()) {
-        pushToast('먼저 GitHub Vault를 연결해 주세요.', 'warning');
-        return;
-      }
-      if (!navigator.onLine) {
-        pushToast('오프라인 팩 다운로드는 온라인 상태에서 실행해 주세요.', 'warning');
-        return;
-      }
-
-      const ym = getYearMonth(formatDateISO(new Date(), cfg.timezone));
-      try {
-        const res = await downloadOfflinePack(cfg, ym, includeVouchers, useServer, (p) =>
-          setOfflinePack(p),
-        );
-        await refreshLocalMeta(true);
-        setNoteRevision((r) => r + 1);
-        pushToast(
-          `오프라인 팩 저장 완료 (노트 ${res.notesCount}개, 바우처 ${res.assetsCount}개)`,
-          'success',
-        );
-      } catch (err) {
-        setOfflinePack({ active: false, phase: '', done: 0, total: 0 });
-        pushToast(err instanceof Error ? err.message : '오프라인 팩 다운로드 실패', 'error');
-      }
-    },
-    [pushToast, refreshLocalMeta],
+    [loadObsidianBookmarks, pushToast, refreshLocalMeta, refreshServerStatus, triggerBackgroundPrefetch],
   );
 
   const resolveConflictOp = useCallback(
@@ -1115,7 +1173,7 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   );
 
   const getCacheStats = useCallback(async () => {
-    if (!serverConfiguredRef.current && !configRef.current.pat.trim()) {
+    if (!isRealVaultMode()) {
       const sample = sampleRef.current ?? buildSampleVault();
       const assets = Object.values(sample.assets);
       return {
@@ -1130,7 +1188,7 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       assets: assets.length,
       assetBytes: assets.reduce((acc, a) => acc + (a.size || a.blob.size), 0),
     };
-  }, []);
+  }, [isRealVaultMode]);
 
   const searchCachedContent = useCallback(async (query: string) => {
     const q = query.trim().toLowerCase();
@@ -1174,7 +1232,6 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     pinnedPaths,
     vaultBookmarks,
     recentPaths,
-    offlinePack,
     tabs,
     activeTabId: resolvedActiveTabId,
     activeTab,
@@ -1221,7 +1278,6 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     getAsset,
     togglePin,
     syncNow,
-    startOfflinePack,
     resolveConflictOp,
     getCacheStats,
     searchCachedContent,

@@ -101,13 +101,6 @@ export interface TaskNoteItem {
   goals: string[];
 }
 
-export interface OfflinePackProgress {
-  active: boolean;
-  phase: string;
-  done: number;
-  total: number;
-}
-
 export interface ToastMessage {
   id: number;
   text: string;

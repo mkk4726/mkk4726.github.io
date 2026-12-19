@@ -17,6 +17,7 @@ import {
   RefreshCw,
   Search,
   Settings,
+  WifiOff,
   X,
 } from 'lucide-react';
 import type { LeftSidebarTab, RightSidebarTab, ViewMode } from './types';
@@ -375,6 +376,20 @@ const MobileObsidianShell: React.FC = () => {
             >
               <X className="h-4 w-4" />
             </button>
+          </div>
+        )}
+
+        {/* Offline slim status strip */}
+        {!isOnline && (
+          <div
+            role="status"
+            className="flex shrink-0 items-center justify-center gap-1.5 border-b border-amber-500/25 bg-amber-500/10 py-1 text-[11px] font-medium text-amber-700 dark:text-amber-300"
+          >
+            <WifiOff className="h-3 w-3 shrink-0" />
+            <span>
+              오프라인 모드
+              {pendingOps.length > 0 ? ` · 대기 ${pendingOps.length}건` : ''}
+            </span>
           </div>
         )}
 
