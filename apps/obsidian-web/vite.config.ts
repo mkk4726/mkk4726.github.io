@@ -105,9 +105,11 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
+        useCredentials: true,
         includeAssets: ['icon.svg', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png'],
         manifest: {
           id: base,
+          lang: 'ko',
           name: 'Vault Pocket — 모바일 옵시디언',
           short_name: 'Vault Pocket',
           description:
