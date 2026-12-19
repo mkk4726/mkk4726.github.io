@@ -4,14 +4,23 @@ import { getMimeTypeFromExt } from './wikilink';
 const GITHUB_API = 'https://api.github.com';
 const PROXY_API = '/api/vault';
 
-export interface ServerVaultStatus {
-  configured: boolean;
-  owner: string;
-  repo: string;
-  branch: string;
-  vaultRoot: string;
-  viewerName: string;
-}
+export type ServerVaultStatusState = 'configured' | 'unauthorized' | 'unavailable';
+
+export type ServerVaultStatus =
+  | {
+      state: 'configured';
+      owner: string;
+      repo: string;
+      branch: string;
+      vaultRoot: string;
+      viewerName: string;
+    }
+  | {
+      state: 'unauthorized';
+    }
+  | {
+      state: 'unavailable';
+    };
 
 export class GitHubError extends Error {
   status: number;
@@ -54,17 +63,45 @@ export function base64ToUtf8(b64: string): string {
   return new TextDecoder('utf-8').decode(base64ToBytes(b64));
 }
 
-export async function fetchServerVaultStatus(): Promise<ServerVaultStatus | null> {
+export async function fetchServerVaultStatus(
+  fetchImpl: typeof fetch = fetch,
+): Promise<ServerVaultStatus> {
   try {
-    const res = await fetch(`${PROXY_API}?action=status`, {
+    const res = await fetchImpl(`${PROXY_API}?action=status`, {
       headers: { Accept: 'application/json' },
       cache: 'no-store',
     });
-    if (!res.ok) return null;
-    const data = (await res.json()) as Partial<ServerVaultStatus>;
-    if (typeof data.configured !== 'boolean') return null;
+    if (res.status === 401 || res.status === 403) {
+      return { state: 'unauthorized' };
+    }
+    if (!res.ok) {
+      return { state: 'unavailable' };
+    }
+    let data: Partial<{
+      configured: boolean;
+      owner: string;
+      repo: string;
+      branch: string;
+      vaultRoot: string;
+      viewerName: string;
+    }>;
+    try {
+      data = (await res.json()) as Partial<{
+        configured: boolean;
+        owner: string;
+        repo: string;
+        branch: string;
+        vaultRoot: string;
+        viewerName: string;
+      }>;
+    } catch {
+      return { state: 'unavailable' };
+    }
+    if (!data || typeof data !== 'object' || data.configured !== true) {
+      return { state: 'unavailable' };
+    }
     return {
-      configured: data.configured,
+      state: 'configured',
       owner: data.owner ?? 'mkk4726',
       repo: data.repo ?? 'obsidian-vault',
       branch: data.branch ?? 'main',
@@ -72,7 +109,7 @@ export async function fetchServerVaultStatus(): Promise<ServerVaultStatus | null
       viewerName: data.viewerName ?? '',
     };
   } catch {
-    return null;
+    return { state: 'unavailable' };
   }
 }
 

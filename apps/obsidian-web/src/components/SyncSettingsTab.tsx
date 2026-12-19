@@ -3,8 +3,10 @@ import {
   AlertTriangle,
   CheckCircle2,
   CloudOff,
+  ExternalLink,
   FolderCog,
   Loader2,
+  LogIn,
   RefreshCw,
   ShieldCheck,
   Trash2,
@@ -19,11 +21,29 @@ import {
 } from '../lib/pwaUpdate';
 import { useVault } from '../hooks/useVault';
 
+export const CURSOR_APPS_URL = 'https://cursor.com';
+export const STATIC_HOST_UNAVAILABLE_MESSAGE =
+  '이 주소(GitHub Pages)에서는 Cursor ID 로그인이 동작하지 않습니다. Cursor Apps에 게시된 앱 주소로 열어야 자동 연결됩니다.';
+export const UNAUTHORIZED_RELOAD_TOAST =
+  '페이지를 새로고침하여 Cursor ID 로그인 화면으로 이동합니다.';
+
+export function triggerGateLoginReload(
+  pushToast: (text: string, tone?: 'info' | 'success' | 'warning' | 'error') => void,
+  reload: () => void = () => window.location.reload(),
+  schedule: (fn: () => void, ms: number) => void = (fn, ms) => {
+    window.setTimeout(fn, ms);
+  },
+): void {
+  pushToast(UNAUTHORIZED_RELOAD_TOAST, 'info');
+  schedule(reload, 350);
+}
+
 export const SyncSettingsTab: React.FC = () => {
   const {
     config,
     authSource,
     serverConfigured,
+    serverStatusState,
     viewerName,
     isConnected,
     isOnline,
@@ -62,15 +82,14 @@ export const SyncSettingsTab: React.FC = () => {
   const handleCheckServerConnection = async () => {
     setCheckingServer(true);
     try {
-      const ok = await refreshServerStatus();
-      if (ok) {
+      const state = await refreshServerStatus();
+      if (state === 'configured') {
         pushToast('Cursor ID 연결 확인! Vault를 동기화합니다.', 'success');
         await syncNow(true);
+      } else if (state === 'unauthorized') {
+        triggerGateLoginReload(pushToast);
       } else {
-        pushToast(
-          'Cursor ID 로그인 상태를 확인할 수 없습니다. 로그인 후 다시 확인해 주세요.',
-          'warning',
-        );
+        pushToast(STATIC_HOST_UNAVAILABLE_MESSAGE, 'warning');
       }
     } finally {
       setCheckingServer(false);
@@ -139,19 +158,41 @@ export const SyncSettingsTab: React.FC = () => {
               있습니다.
             </p>
             <div className="flex flex-wrap items-center gap-2 pt-0.5">
-              <button
-                type="button"
-                disabled={checkingServer || !isOnline}
-                onClick={() => void handleCheckServerConnection()}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-xs font-medium text-[var(--ink)] hover:border-[var(--accent)] disabled:opacity-40"
-              >
-                {checkingServer ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <RefreshCw className="h-3.5 w-3.5" />
-                )}
-                Cursor ID 연결 상태 확인
-              </button>
+              {serverStatusState === 'unavailable' ? (
+                <a
+                  href={CURSOR_APPS_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-xs font-medium text-[var(--ink)] hover:border-[var(--accent)]"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  Cursor Apps 열기 (cursor.com)
+                </a>
+              ) : serverStatusState === 'unauthorized' ? (
+                <button
+                  type="button"
+                  disabled={!isOnline}
+                  onClick={() => triggerGateLoginReload(pushToast)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-xs font-medium text-[var(--ink)] hover:border-[var(--accent)] disabled:opacity-40"
+                >
+                  <LogIn className="h-3.5 w-3.5" />
+                  Cursor ID 로그인 (새로고침)
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={checkingServer || !isOnline}
+                  onClick={() => void handleCheckServerConnection()}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-xs font-medium text-[var(--ink)] hover:border-[var(--accent)] disabled:opacity-40"
+                >
+                  {checkingServer ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <RefreshCw className="h-3.5 w-3.5" />
+                  )}
+                  연결 환경 확인
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => void disconnectPat()}
@@ -162,15 +203,54 @@ export const SyncSettingsTab: React.FC = () => {
               </button>
             </div>
           </div>
-        ) : (
+        ) : serverStatusState === 'unavailable' ? (
+          <div className="mt-3 space-y-2.5 rounded-xl bg-amber-500/8 p-3 text-xs leading-relaxed text-[var(--ink)]">
+            <p>
+              현재 <strong>샘플 모드</strong>로 보고 있습니다.
+            </p>
+            <p className="text-[var(--muted)]">{STATIC_HOST_UNAVAILABLE_MESSAGE}</p>
+            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+              <a
+                href={CURSOR_APPS_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-3.5 py-2 text-xs font-semibold text-white hover:opacity-95"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                Cursor Apps 열기 (cursor.com)
+              </a>
+            </div>
+          </div>
+        ) : serverStatusState === 'unauthorized' ? (
           <div className="mt-3 space-y-2.5 rounded-xl bg-[var(--surface-subtle)] p-3 text-xs leading-relaxed text-[var(--muted)]">
             <p>
-              현재 <strong className="text-[var(--ink)]">샘플 모드</strong>로 보고 있습니다. Cursor
-              ID로 로그인하면 실제{' '}
+              현재 <strong className="text-[var(--ink)]">샘플 모드</strong>로 보고 있습니다. 이
+              게시 주소에서는 <strong className="text-[var(--ink)]">Cursor ID 로그인</strong>이
+              필요합니다. 아래 버튼을 누르면 페이지를 새로고침하여 Cursor 로그인 화면으로 이동하며,
+              로그인 후 실제{' '}
               <code className="font-mono text-[var(--ink)]">
                 {config.owner}/{config.repo}
               </code>{' '}
-              Vault가 자동으로 연결됩니다.
+              Vault가 자동 연결됩니다.
+            </p>
+            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+              <button
+                type="button"
+                disabled={!isOnline}
+                onClick={() => triggerGateLoginReload(pushToast)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-3.5 py-2 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-40"
+              >
+                <LogIn className="h-3.5 w-3.5" />
+                Cursor ID 로그인 (새로고침)
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="mt-3 space-y-2.5 rounded-xl bg-[var(--surface-subtle)] p-3 text-xs leading-relaxed text-[var(--muted)]">
+            <p>
+              현재 <strong className="text-[var(--ink)]">샘플 모드</strong>로 보고 있습니다.
+              온라인 상태에서 연결 환경을 확인하면 Cursor Apps 게시 주소인지 판별해 안내합니다.
+              (GitHub Pages 정적 주소에서는 Cursor ID 로그인이 동작하지 않습니다.)
             </p>
             <div className="flex flex-wrap items-center gap-2 pt-0.5">
               <button
@@ -184,7 +264,7 @@ export const SyncSettingsTab: React.FC = () => {
                 ) : (
                   <RefreshCw className="h-3.5 w-3.5" />
                 )}
-                Cursor ID 연결 상태 확인
+                연결 환경 확인
               </button>
             </div>
           </div>

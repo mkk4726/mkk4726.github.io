@@ -24,7 +24,7 @@ import {
   saveServerSession,
   setPinnedPaths,
 } from '../lib/db';
-import { fetchServerVaultStatus } from '../lib/github';
+import { fetchServerVaultStatus, type ServerVaultStatusState } from '../lib/github';
 import {
   flushPendingOps,
   loadBinaryAsset,
@@ -103,6 +103,7 @@ interface VaultContextValue {
   ready: boolean;
   authSource: AuthSource;
   serverConfigured: boolean;
+  serverStatusState: ServerVaultStatusState | 'unknown';
   viewerName: string;
   isConnected: boolean;
   isOnline: boolean;
@@ -159,7 +160,7 @@ interface VaultContextValue {
   // Vault operations
   updateConfig: (partial: Partial<VaultConfig>) => Promise<void>;
   disconnectPat: () => Promise<void>;
-  refreshServerStatus: () => Promise<boolean>;
+  refreshServerStatus: () => Promise<ServerVaultStatusState>;
   getNote: (path: string, forceRemote?: boolean) => Promise<CachedNote | null>;
   loadNotesForPaths: (paths: string[]) => Promise<CachedNote[]>;
   getAllCachedNotes: () => Promise<CachedNote[]>;
@@ -186,6 +187,7 @@ const VaultContext = createContext<VaultContextValue | null>(null);
 export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [config, setConfig] = useState<VaultConfig>(DEFAULT_CONFIG);
   const [serverConfigured, setServerConfigured] = useState(false);
+  const [serverStatusState, setServerStatusState] = useState<ServerVaultStatusState | 'unknown'>('unknown');
   const [viewerName, setViewerName] = useState('');
   const [ready, setReady] = useState(false);
   const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
@@ -393,21 +395,38 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
       let srvReady = false;
       let nextViewerName = '';
+      let nextServerStatusState: ServerVaultStatusState | 'unknown' = 'unknown';
+
       if (serverStatus !== null) {
-        srvReady = Boolean(serverStatus.configured);
-        nextViewerName = serverStatus.viewerName ?? '';
-        await saveServerSession({ confirmed: srvReady, viewerName: nextViewerName });
+        nextServerStatusState = serverStatus.state;
+        if (serverStatus.state === 'configured') {
+          srvReady = true;
+          nextViewerName = serverStatus.viewerName;
+          await saveServerSession({ confirmed: true, viewerName: nextViewerName });
+        } else if (serverStatus.state === 'unauthorized') {
+          srvReady = false;
+          nextViewerName = '';
+          await saveServerSession({ confirmed: false, viewerName: '' });
+        } else if (persistedServer.confirmed) {
+          srvReady = true;
+          nextViewerName = persistedServer.viewerName;
+          nextServerStatusState = 'configured';
+        } else {
+          await saveServerSession({ confirmed: false, viewerName: '' });
+        }
       } else if (persistedServer.confirmed) {
         srvReady = true;
         nextViewerName = persistedServer.viewerName;
+        nextServerStatusState = 'configured';
       }
 
       serverConfiguredRef.current = srvReady;
       setServerConfigured(srvReady);
+      setServerStatusState(nextServerStatusState);
       setViewerName(nextViewerName);
 
       const mergedCfg: VaultConfig =
-        serverStatus?.configured
+        serverStatus?.state === 'configured'
           ? {
               ...cfg,
               owner: serverStatus.owner,
@@ -418,7 +437,7 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           : cfg;
 
       if (
-        serverStatus?.configured &&
+        serverStatus?.state === 'configured' &&
         (cfg.owner !== mergedCfg.owner ||
           cfg.repo !== mergedCfg.repo ||
           cfg.branch !== mergedCfg.branch ||
@@ -501,21 +520,16 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [pushToast, refreshLocalMeta],
   );
 
-  const refreshServerStatus = useCallback(async (): Promise<boolean> => {
+  const refreshServerStatus = useCallback(async (): Promise<ServerVaultStatusState> => {
     const status = await fetchServerVaultStatus();
-    if (status === null) {
-      return serverConfiguredRef.current;
-    }
-    const srvReady = Boolean(status.configured);
-    serverConfiguredRef.current = srvReady;
-    setServerConfigured(srvReady);
-    setViewerName(status.viewerName ?? '');
-    if (srvReady) {
+    setServerStatusState(status.state);
+    if (status.state === 'configured') {
+      serverConfiguredRef.current = true;
+      setServerConfigured(true);
+      setViewerName(status.viewerName);
       offlineCacheOnlyRef.current = false;
       setOfflineCacheOnly(false);
-    }
-    await saveServerSession({ confirmed: srvReady, viewerName: status.viewerName ?? '' });
-    if (srvReady) {
+      await saveServerSession({ confirmed: true, viewerName: status.viewerName });
       const next = {
         ...configRef.current,
         owner: status.owner,
@@ -529,8 +543,19 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       await refreshLocalMeta(true);
       void loadObsidianBookmarks(next, true);
       setNoteRevision((r) => r + 1);
+      return 'configured';
     }
-    return srvReady;
+    if (status.state === 'unauthorized') {
+      serverConfiguredRef.current = false;
+      setServerConfigured(false);
+      setViewerName('');
+      await saveServerSession({ confirmed: false, viewerName: '' });
+      return 'unauthorized';
+    }
+    if (!serverConfiguredRef.current) {
+      await saveServerSession({ confirmed: false, viewerName: '' });
+    }
+    return 'unavailable';
   }, [loadObsidianBookmarks, refreshLocalMeta]);
 
   useEffect(() => {
@@ -1105,11 +1130,25 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     async (forceTree = false) => {
       const cfg = configRef.current;
       let useServer = serverConfiguredRef.current;
+      let statusState: ServerVaultStatusState | null = null;
       if (!useServer && !cfg.pat.trim()) {
-        useServer = await refreshServerStatus();
+        statusState = await refreshServerStatus();
+        useServer = statusState === 'configured';
       }
       if (!useServer && !cfg.pat.trim()) {
-        pushToast('Cursor ID로 로그인하면 실제 Vault와 동기화할 수 있습니다.', 'warning');
+        if (statusState === 'unavailable') {
+          pushToast(
+            '이 주소(GitHub Pages)에서는 Cursor ID 로그인이 동작하지 않습니다. Cursor Apps에 게시된 앱 주소로 열어야 자동 연결됩니다.',
+            'warning',
+          );
+        } else if (statusState === 'unauthorized') {
+          pushToast(
+            'Cursor ID 로그인이 필요합니다. 설정에서 새로고침하여 로그인해 주세요.',
+            'warning',
+          );
+        } else {
+          pushToast('Cursor ID로 로그인하면 실제 Vault와 동기화할 수 있습니다.', 'warning');
+        }
         return;
       }
       if (!navigator.onLine) {
@@ -1219,6 +1258,7 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     ready,
     authSource,
     serverConfigured,
+    serverStatusState,
     viewerName,
     isConnected,
     isOnline,

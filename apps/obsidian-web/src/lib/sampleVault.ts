@@ -4,7 +4,8 @@ import { buildDailyNoteTemplate } from './dailyTemplate';
 import { parseFrontmatter } from './frontmatter';
 
 /**
- * Clean, generic sample vault shown BEFORE the user connects their real GitHub PAT.
+ * Clean, generic sample vault shown when the user is not connected to a real vault
+ * (e.g. on static GitHub Pages hosting or before signing in on the Cursor Apps host).
  * Contains zero private data from the user's actual vault.
  */
 export function buildSampleVault(): {
@@ -26,7 +27,7 @@ export function buildSampleVault(): {
     )
     .replace(
       '## 잡다한 기록들\n\n\n',
-      '## 잡다한 기록들\n\n- 09:30 샘플 모드에서는 모든 편집·체크박스·Quick Log를 자유롭게 체험할 수 있습니다.\n- 14:10 Cursor ID로 로그인하면 모든 기기에서 실제 Vault가 자동 연결됩니다.\n\n```mermaid\nflowchart LR\n  아침[아침 다짐] --> 할일[오늘 할 일]\n  할일 --> 회고[저녁 회고]\n```\n\n> [!tip]- 샘플에서 확인할 것\n> 접이식 콜아웃과 **Mermaid** 다이어그램이 읽기 화면과 Live Preview에서 그려집니다.\n\n',
+      '## 잡다한 기록들\n\n- 09:30 샘플 모드에서는 모든 편집·체크박스·Quick Log를 자유롭게 체험할 수 있습니다.\n- 14:10 Cursor Apps에 게시된 앱 주소로 열고 Cursor ID로 로그인하면 모든 기기에서 실제 Vault가 자동 연결됩니다. (GitHub Pages 정적 주소에서는 샘플 모드로만 동작합니다)\n\n```mermaid\nflowchart LR\n  아침[아침 다짐] --> 할일[오늘 할 일]\n  할일 --> 회고[저녁 회고]\n```\n\n> [!tip]- 샘플에서 확인할 것\n> 접이식 콜아웃과 **Mermaid** 다이어그램이 읽기 화면과 Live Preview에서 그려집니다.\n\n',
     );
 
   const files: Record<string, string> = {
@@ -103,7 +104,7 @@ tags: ["영국여행"]
 ---
 
 > [!info] 샘플 데이터 안내
-> 현재 **샘플 모드**로 보고 있습니다. Cursor ID로 로그인하면 실제 \`obsidian-vault\`의 영국여행 노트가 자동 연결됩니다.
+> 현재 **샘플 모드**로 보고 있습니다. GitHub Pages 정적 주소에서는 Cursor ID 로그인이 동작하지 않으며, Cursor Apps에 게시된 앱 주소로 열어 로그인해야 실제 \`obsidian-vault\`의 영국여행 노트가 자동 연결됩니다.
 
 ## 빠른 링크
 
