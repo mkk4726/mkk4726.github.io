@@ -18,6 +18,13 @@ import {
 } from 'lucide-react';
 import type { ThemeMode, TimezoneMode } from '../types';
 import { testRepositoryConnection } from '../lib/github';
+import {
+  checkForPwaUpdate,
+  getAppVersionInfo,
+  getPwaState,
+  subscribePwaState,
+  type PwaUpdateStage,
+} from '../lib/pwaUpdate';
 import { useVault } from '../hooks/useVault';
 
 const APP_SECRETS_URL = 'https://cursor.com/dashboard/apps/security/secrets';
@@ -55,6 +62,16 @@ export const SyncSettingsTab: React.FC = () => {
   const [checkingServer, setCheckingServer] = useState(false);
   const [showAdvancedPaths, setShowAdvancedPaths] = useState(false);
   const [cacheStats, setCacheStats] = useState({ notes: 0, assets: 0, assetBytes: 0 });
+  const [pwaState, setPwaState] = useState(() => getPwaState());
+  const [updateStage, setUpdateStage] = useState<PwaUpdateStage | null>(null);
+  const [updateFeedback, setUpdateFeedback] = useState<{
+    tone: 'info' | 'success' | 'warning' | 'error';
+    text: string;
+  } | null>(null);
+
+  const appVersion = getAppVersionInfo();
+
+  useEffect(() => subscribePwaState(setPwaState), []);
 
   useEffect(() => {
     setOwner(config.owner);
@@ -507,32 +524,105 @@ export const SyncSettingsTab: React.FC = () => {
 
       {/* PWA App Update Card */}
       <section className="space-y-2.5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
             <h2 className="text-base font-bold text-[var(--ink)]">설치된 앱 업데이트 (PWA)</h2>
             <p className="mt-0.5 text-xs text-[var(--muted)]">
               앱을 지우지 않아도 자동으로 새 버전을 받아옵니다. 바로 적용하려면 아래 버튼을 누르세요. (오프라인 저장 노트는 유지됩니다)
             </p>
           </div>
+          {pwaState.needRefresh ? (
+            <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/12 px-2.5 py-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+              새 버전 있음
+            </span>
+          ) : pwaState.offlineReady ? (
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+              오프라인 준비됨
+            </span>
+          ) : null}
         </div>
-        <button
-          type="button"
-          onClick={async () => {
-            try {
-              if ('serviceWorker' in navigator) {
-                const regs = await navigator.serviceWorker.getRegistrations();
-                await Promise.all(regs.map((r) => r.update()));
+
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--surface-subtle)] px-3 py-2 text-xs">
+          <span className="font-medium text-[var(--muted)]">현재 앱 버전</span>
+          <span className="font-mono font-semibold text-[var(--ink)]">{appVersion.display}</span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={updateStage !== null}
+            onClick={async () => {
+              setUpdateFeedback(null);
+              setUpdateStage('checking');
+              try {
+                const res = await checkForPwaUpdate({
+                  onProgress: (stage) => setUpdateStage(stage),
+                });
+                if (res.status === 'updating') {
+                  setUpdateFeedback({
+                    tone: 'success',
+                    text: '새 버전을 적용하고 새로고침합니다...',
+                  });
+                } else if (res.status === 'up-to-date') {
+                  setUpdateFeedback({
+                    tone: 'info',
+                    text: `이미 최신 버전입니다 (${appVersion.display}).`,
+                  });
+                  pushToast('이미 최신 버전입니다.', 'info');
+                } else if (res.status === 'offline') {
+                  setUpdateFeedback({
+                    tone: 'warning',
+                    text: '오프라인 상태라 업데이트를 확인할 수 없습니다.',
+                  });
+                  pushToast('오프라인 상태라 업데이트를 확인할 수 없습니다.', 'warning');
+                } else if (res.status === 'unsupported') {
+                  setUpdateFeedback({
+                    tone: 'info',
+                    text: '이 환경에서는 PWA 서비스 워커가 비활성화되어 있습니다.',
+                  });
+                } else {
+                  setUpdateFeedback({
+                    tone: 'error',
+                    text: res.message,
+                  });
+                  pushToast(res.message, 'error');
+                }
+              } finally {
+                setUpdateStage(null);
               }
-            } catch {
-              // Ignore offline update check failures
-            }
-            window.location.reload();
-          }}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3.5 py-2 text-xs font-semibold text-[var(--ink)] active:scale-[0.98]"
-        >
-          <RefreshCw className="h-3.5 w-3.5 text-[var(--accent)]" />
-          지금 업데이트 확인 및 새로고침
-        </button>
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3.5 py-2 text-xs font-semibold text-[var(--ink)] hover:border-[var(--accent)] active:scale-[0.98] disabled:opacity-50"
+          >
+            {updateStage !== null ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--accent)]" />
+            ) : (
+              <RefreshCw className="h-3.5 w-3.5 text-[var(--accent)]" />
+            )}
+            {updateStage === 'checking'
+              ? '업데이트 확인 중...'
+              : updateStage === 'downloading'
+                ? '새 버전 다운로드 중...'
+                : updateStage === 'activating'
+                  ? '새 버전 적용 중...'
+                  : '지금 업데이트 확인 및 새로고침'}
+          </button>
+        </div>
+
+        {updateFeedback && (
+          <p
+            className={`text-xs ${
+              updateFeedback.tone === 'error'
+                ? 'text-red-600 dark:text-red-400'
+                : updateFeedback.tone === 'warning'
+                  ? 'text-amber-700 dark:text-amber-300'
+                  : updateFeedback.tone === 'success'
+                    ? 'text-emerald-700 dark:text-emerald-300'
+                    : 'text-[var(--muted)]'
+            }`}
+          >
+            {updateFeedback.text}
+          </p>
+        )}
       </section>
     </div>
   );

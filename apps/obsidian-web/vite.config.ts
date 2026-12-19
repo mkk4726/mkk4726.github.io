@@ -1,7 +1,26 @@
+import { execSync } from 'node:child_process';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
+
+function formatBuildTime(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function resolveGitCommitHash(): string {
+  try {
+    return execSync('git rev-parse --short HEAD', {
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 3000,
+    })
+      .toString()
+      .trim();
+  } catch {
+    return '';
+  }
+}
 
 function localApiDevPlugin(): Plugin {
   return {
@@ -69,9 +88,17 @@ export default defineConfig(({ command }) => {
     /^\/api\//,
     ...(base !== '/' ? [new RegExp(`^${escapedBase}api\\/`)] : []),
   ];
+  const buildTime = formatBuildTime(new Date());
+  const commitHash = resolveGitCommitHash();
+  const appVersion = commitHash ? `${buildTime} · ${commitHash}` : buildTime;
 
   return {
     base,
+    define: {
+      __APP_BUILD_TIME__: JSON.stringify(buildTime),
+      __APP_COMMIT_HASH__: JSON.stringify(commitHash),
+      __APP_VERSION__: JSON.stringify(appVersion),
+    },
     plugins: [
       localApiDevPlugin(),
       react(),
