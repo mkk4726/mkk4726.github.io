@@ -76,17 +76,20 @@ describe('fetchServerVaultStatus', () => {
     expect(result).toEqual({ state: 'unavailable' });
   });
 
-  it('returns unavailable when configured is false or missing', async () => {
+  it('returns unconfigured when the proxy is signed in but the vault secret is missing', async () => {
     const falseFetch = vi.fn(async () =>
-      new Response(JSON.stringify({ configured: false }), {
+      new Response(JSON.stringify({ configured: false, viewerName: 'Dev Viewer' }), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
       }),
     );
     expect(await fetchServerVaultStatus(falseFetch as unknown as typeof fetch)).toEqual({
-      state: 'unavailable',
+      state: 'unconfigured',
+      viewerName: 'Dev Viewer',
     });
+  });
 
+  it('returns unavailable when configured is missing', async () => {
     const invalidFetch = vi.fn(async () =>
       new Response(JSON.stringify({ ok: true }), {
         status: 200,
