@@ -1,0 +1,20 @@
+{
+  "name": "Rehearse — 합주·개인 연습",
+  "short_name": "Rehearse",
+  "description": "밴드 합주와 개인 연습을 위한 구간 반복·마커·메트로놈·악보 PWA",
+  "lang": "ko",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#0e1117",
+  "theme_color": "#0e1117",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
