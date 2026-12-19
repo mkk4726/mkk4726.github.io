@@ -807,7 +807,7 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       await refreshLocalMeta(false);
     }
     setNoteRevision((r) => r + 1);
-    pushToast('브라우저에 저장된 수동 PAT를 삭제했습니다.', 'info');
+    pushToast('저장된 연결을 해제했습니다.', 'info');
   }, [confirmDiscardPending, pushToast, refreshLocalMeta]);
 
   const getNote = useCallback(async (path: string, forceRemote = false): Promise<CachedNote | null> => {
@@ -1109,7 +1109,7 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         useServer = await refreshServerStatus();
       }
       if (!useServer && !cfg.pat.trim()) {
-        pushToast('먼저 Apps > App Secrets에 OBSIDIAN_VAULT_TOKEN을 등록해 주세요.', 'warning');
+        pushToast('Cursor ID로 로그인하면 실제 Vault와 동기화할 수 있습니다.', 'warning');
         return;
       }
       if (!navigator.onLine) {
