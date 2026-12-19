@@ -8,7 +8,7 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "publish-pages": "npm run build && node scripts/publish.mjs"
+    "publish-pages": "VAULT_POCKET_BASE=/vault-pocket/ npm run build && node scripts/publish.mjs"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.18.6",

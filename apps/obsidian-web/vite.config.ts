@@ -76,13 +76,13 @@ function localApiDevPlugin(): Plugin {
   };
 }
 
-// Production build is published to vault-pocket/ so GitHub Pages can serve the compiled app
-// without overwriting the Vite source in apps/obsidian-web/.
-// VAULT_POCKET_BASE overrides it (e.g. '/' for a root-hosted deployment); must start and end with '/'.
-const PAGES_BASE = '/vault-pocket/';
+// Cursor Apps serves this folder at the site root. GitHub Pages still publishes
+// vault-pocket/ via `npm run publish-pages`, which sets VAULT_POCKET_BASE.
+// VAULT_POCKET_BASE must start and end with '/'.
+const APP_BASE = '/';
 
-export default defineConfig(({ command }) => {
-  const base = process.env.VAULT_POCKET_BASE ?? (command === 'build' ? PAGES_BASE : '/');
+export default defineConfig(() => {
+  const base = process.env.VAULT_POCKET_BASE ?? APP_BASE;
   const escapedBase = base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const navigateFallbackDenylist = [
     /^\/api\//,
