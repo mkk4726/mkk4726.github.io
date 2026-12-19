@@ -4,7 +4,7 @@ import { getMimeTypeFromExt } from './wikilink';
 const GITHUB_API = 'https://api.github.com';
 const PROXY_API = '/api/vault';
 
-export type ServerVaultStatusState = 'configured' | 'unauthorized' | 'unavailable';
+export type ServerVaultStatusState = 'configured' | 'unconfigured' | 'unauthorized' | 'unavailable';
 
 export type ServerVaultStatus =
   | {
@@ -13,6 +13,10 @@ export type ServerVaultStatus =
       repo: string;
       branch: string;
       vaultRoot: string;
+      viewerName: string;
+    }
+  | {
+      state: 'unconfigured';
       viewerName: string;
     }
   | {
@@ -97,8 +101,11 @@ export async function fetchServerVaultStatus(
     } catch {
       return { state: 'unavailable' };
     }
-    if (!data || typeof data !== 'object' || data.configured !== true) {
+    if (!data || typeof data !== 'object' || typeof data.configured !== 'boolean') {
       return { state: 'unavailable' };
+    }
+    if (!data.configured) {
+      return { state: 'unconfigured', viewerName: data.viewerName ?? '' };
     }
     return {
       state: 'configured',

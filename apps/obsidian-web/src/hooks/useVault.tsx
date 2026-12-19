@@ -407,6 +407,10 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           srvReady = false;
           nextViewerName = '';
           await saveServerSession({ confirmed: false, viewerName: '' });
+        } else if (serverStatus.state === 'unconfigured') {
+          srvReady = false;
+          nextViewerName = serverStatus.viewerName;
+          await saveServerSession({ confirmed: false, viewerName: '' });
         } else if (persistedServer.confirmed) {
           srvReady = true;
           nextViewerName = persistedServer.viewerName;
@@ -551,6 +555,13 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setViewerName('');
       await saveServerSession({ confirmed: false, viewerName: '' });
       return 'unauthorized';
+    }
+    if (status.state === 'unconfigured') {
+      serverConfiguredRef.current = false;
+      setServerConfigured(false);
+      setViewerName(status.viewerName);
+      await saveServerSession({ confirmed: false, viewerName: '' });
+      return 'unconfigured';
     }
     if (!serverConfiguredRef.current) {
       await saveServerSession({ confirmed: false, viewerName: '' });
@@ -1144,6 +1155,11 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         } else if (statusState === 'unauthorized') {
           pushToast(
             'Cursor ID 로그인이 필요합니다. 설정에서 새로고침하여 로그인해 주세요.',
+            'warning',
+          );
+        } else if (statusState === 'unconfigured') {
+          pushToast(
+            'OBSIDIAN_VAULT_TOKEN 시크릿이 아직 없습니다. Apps > App Secrets에 등록하면 Vault가 자동 연결됩니다.',
             'warning',
           );
         } else {

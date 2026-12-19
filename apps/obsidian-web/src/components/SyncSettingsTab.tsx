@@ -24,6 +24,9 @@ import { useVault } from '../hooks/useVault';
 export const CURSOR_APPS_URL = 'https://cursor.com';
 export const STATIC_HOST_UNAVAILABLE_MESSAGE =
   '이 주소(GitHub Pages)에서는 Cursor ID 로그인이 동작하지 않습니다. Cursor Apps에 게시된 앱 주소로 열어야 자동 연결됩니다.';
+export const SECRET_MISSING_MESSAGE =
+  'Cursor ID 로그인은 확인됐지만 OBSIDIAN_VAULT_TOKEN 시크릿이 아직 없습니다. Apps > App Secrets에 등록하면 Vault가 자동 연결됩니다.';
+const APP_SECRETS_URL = 'https://cursor.com/dashboard/apps/security/secrets';
 export const UNAUTHORIZED_RELOAD_TOAST =
   '페이지를 새로고침하여 Cursor ID 로그인 화면으로 이동합니다.';
 
@@ -88,6 +91,8 @@ export const SyncSettingsTab: React.FC = () => {
         await syncNow(true);
       } else if (state === 'unauthorized') {
         triggerGateLoginReload(pushToast);
+      } else if (state === 'unconfigured') {
+        pushToast(SECRET_MISSING_MESSAGE, 'warning');
       } else {
         pushToast(STATIC_HOST_UNAVAILABLE_MESSAGE, 'warning');
       }
@@ -200,6 +205,37 @@ export const SyncSettingsTab: React.FC = () => {
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 연결 해제
+              </button>
+            </div>
+          </div>
+        ) : serverStatusState === 'unconfigured' ? (
+          <div className="mt-3 space-y-2.5 rounded-xl bg-amber-500/8 p-3 text-xs leading-relaxed text-[var(--ink)]">
+            <p>
+              현재 <strong>샘플 모드</strong>로 보고 있습니다.
+            </p>
+            <p className="text-[var(--muted)]">{SECRET_MISSING_MESSAGE}</p>
+            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+              <a
+                href={APP_SECRETS_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-3.5 py-2 text-xs font-semibold text-white hover:opacity-95"
+              >
+                Apps &gt; App Secrets 열기
+                <ExternalLink className="h-3.5 w-3.5" />
+              </a>
+              <button
+                type="button"
+                disabled={checkingServer || !isOnline}
+                onClick={() => void handleCheckServerConnection()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-xs font-medium text-[var(--ink)] hover:border-[var(--accent)] disabled:opacity-40"
+              >
+                {checkingServer ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <RefreshCw className="h-3.5 w-3.5" />
+                )}
+                연결 상태 다시 확인
               </button>
             </div>
           </div>
