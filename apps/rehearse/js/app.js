@@ -24,10 +24,39 @@ import {
   seedIfNeeded
 } from './db.js';
 import { createSampleSeed } from './sampleData.js';
-import { MetronomeEngine, getSignatureSpec } from './metronome.js';
+import {
+  MetronomeEngine,
+  MIN_BPM,
+  MAX_BPM,
+  MIN_BEATS,
+  MAX_BEATS,
+  SUBDIVISIONS,
+  SUBDIVISION_META,
+  SOUND_TYPES,
+  TIMER_PRESETS,
+  clampBpm,
+  clampBeats,
+  getTempoName,
+  formatTimerClock,
+  normalizeAccents,
+  migrateLegacySettings
+} from './metronome.js';
 
 const PART_PRESETS = ['기타', '베이스', '드럼', '보컬', '건반'];
 const PLAYBACK_RATES = [0.5, 0.75, 1, 1.25];
+const METRO_STORAGE_KEY = 'rehearse_metronome_settings_v1';
+
+function loadMetronomeSettings() {
+  try {
+    const raw = window.localStorage.getItem(METRO_STORAGE_KEY);
+    if (!raw) return migrateLegacySettings({});
+    return migrateLegacySettings(JSON.parse(raw));
+  } catch {
+    return migrateLegacySettings({});
+  }
+}
+
+const initialMetro = loadMetronomeSettings();
 
 const state = {
   view: 'home', // 'home' | 'practice' | 'metronome'
@@ -62,10 +91,17 @@ const state = {
   playbackSongId: null,
 
   // Metronome state
-  metroBpm: 120,
-  metroSig: '4/4',
+  metroBpm: initialMetro.bpm,
+  metroBeats: initialMetro.beats,
+  metroSubdivision: initialMetro.subdivision,
+  metroSound: initialMetro.sound,
+  metroAccents: initialMetro.accents,
+  metroTimerMinutes: initialMetro.timerMinutes,
+  metroTimerRemainingSec: initialMetro.timerMinutes * 60,
+  metroTimerId: null,
   metroRunning: false,
   metroActiveBeat: -1,
+  metroActiveSub: -1,
   tapTimes: []
 };
 
@@ -93,10 +129,14 @@ function showToast(msg) {
 
 const metronome = new MetronomeEngine({
   bpm: state.metroBpm,
-  signature: state.metroSig,
-  onBeat: (beatIndex) => {
+  beats: state.metroBeats,
+  subdivision: state.metroSubdivision,
+  sound: state.metroSound,
+  accents: state.metroAccents,
+  onBeat: (beatIndex, subIndex) => {
     state.metroActiveBeat = beatIndex;
-    updateMetronomeDots(beatIndex);
+    state.metroActiveSub = subIndex;
+    updateMetronomeBars(beatIndex, subIndex);
   }
 });
 
@@ -287,7 +327,7 @@ function updateChrome() {
   } else if (state.view === 'metronome') {
     els.backBtn.classList.add('hidden');
     els.topbarTitle.textContent = '메트로놈';
-    els.topbarSub.textContent = `${state.metroBpm} BPM · ${state.metroSig}`;
+    els.topbarSub.textContent = `${state.metroBpm} BPM · ${state.metroBeats}박`;
   } else {
     els.backBtn.classList.add('hidden');
     els.topbarTitle.textContent = 'Rehearse';
@@ -589,8 +629,7 @@ function bindPracticeEvents(song) {
   document.getElementById('practiceEditSongBtn')?.addEventListener('click', () => openSongModal(song));
 
   document.getElementById('loadSongBpmBtn')?.addEventListener('click', () => {
-    state.metroBpm = clamp(Number(song.bpm) || 120, 40, 240);
-    metronome.setBpm(state.metroBpm);
+    setMetroBpm(Number(song.bpm) || 120);
     navigate('metronome');
     showToast(`메트로놈을 ${state.metroBpm} BPM으로 설정했습니다.`);
   });
@@ -1275,45 +1314,355 @@ function renderSheetsSubtab(container, song) {
 // ============================================================
 // METRONOME VIEW
 // ============================================================
+function saveMetronomeSettings() {
+  try {
+    window.localStorage.setItem(
+      METRO_STORAGE_KEY,
+      JSON.stringify({
+        bpm: state.metroBpm,
+        beats: state.metroBeats,
+        subdivision: state.metroSubdivision,
+        sound: state.metroSound,
+        timerMinutes: state.metroTimerMinutes,
+        accents: state.metroAccents
+      })
+    );
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function getSoundLabel(soundId) {
+  return SOUND_TYPES.find((s) => s.id === soundId)?.label || '메트로놈';
+}
+
+function getSubdivisionIconSvg(sub) {
+  if (sub === 1) {
+    return `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <ellipse cx="10.5" cy="17.5" rx="3.5" ry="2.6" transform="rotate(-18 10.5 17.5)" fill="currentColor"/>
+      <path d="M13.5 16.5V5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>`;
+  }
+  if (sub === 2) {
+    return `<svg width="22" height="20" viewBox="0 0 26 24" fill="none" aria-hidden="true">
+      <ellipse cx="7" cy="17.5" rx="3" ry="2.3" transform="rotate(-18 7 17.5)" fill="currentColor"/>
+      <ellipse cx="17.5" cy="17.5" rx="3" ry="2.3" transform="rotate(-18 17.5 17.5)" fill="currentColor"/>
+      <path d="M9.6 16.6V6.5H20.1V16.6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>`;
+  }
+  if (sub === 3) {
+    return `<svg width="24" height="20" viewBox="0 0 28 24" fill="none" aria-hidden="true">
+      <text x="14" y="6.5" text-anchor="middle" fill="currentColor" font-size="7.5" font-weight="700">3</text>
+      <ellipse cx="5.5" cy="18.5" rx="2.5" ry="2" transform="rotate(-16 5.5 18.5)" fill="currentColor"/>
+      <ellipse cx="13.5" cy="18.5" rx="2.5" ry="2" transform="rotate(-16 13.5 18.5)" fill="currentColor"/>
+      <ellipse cx="21.5" cy="18.5" rx="2.5" ry="2" transform="rotate(-16 21.5 18.5)" fill="currentColor"/>
+      <path d="M7.6 17.8V9.5H23.6V17.8M15.6 9.5V17.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+    </svg>`;
+  }
+  return `<svg width="24" height="20" viewBox="0 0 28 24" fill="none" aria-hidden="true">
+    <ellipse cx="4.5" cy="18.5" rx="2.2" ry="1.8" transform="rotate(-16 4.5 18.5)" fill="currentColor"/>
+    <ellipse cx="10.5" cy="18.5" rx="2.2" ry="1.8" transform="rotate(-16 10.5 18.5)" fill="currentColor"/>
+    <ellipse cx="16.5" cy="18.5" rx="2.2" ry="1.8" transform="rotate(-16 16.5 18.5)" fill="currentColor"/>
+    <ellipse cx="22.5" cy="18.5" rx="2.2" ry="1.8" transform="rotate(-16 22.5 18.5)" fill="currentColor"/>
+    <path d="M6.4 17.8V6.5H24.4V17.8M12.4 6.5V17.8M18.4 6.5V17.8M6.4 10H24.4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+  </svg>`;
+}
+
+function getPlayStopIconSvg(isRunning) {
+  if (isRunning) {
+    return `<svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <rect x="6" y="6" width="12" height="12" rx="2.5"/>
+    </svg>`;
+  }
+  return `<svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+    <path d="M8 5.14v13.72a1 1 0 0 0 1.52.85l10.8-6.86a1 1 0 0 0 0-1.7L9.52 4.29A1 1 0 0 0 8 5.14z"/>
+  </svg>`;
+}
+
+function buildBeatBarsHtml() {
+  const bars = [];
+  for (let i = 0; i < state.metroBeats; i++) {
+    const isAccented = Boolean(state.metroAccents[i]);
+    const isActive = state.metroRunning && state.metroActiveBeat === i;
+    const subDotsHtml =
+      state.metroSubdivision > 1
+        ? `<span class="metro-sub-dots" aria-hidden="true">${Array.from({ length: state.metroSubdivision })
+            .map(
+              (_, sIdx) =>
+                `<span class="metro-sub-dot ${isActive && state.metroActiveSub === sIdx ? 'active' : ''}" data-sub="${sIdx}"></span>`
+            )
+            .join('')}</span>`
+        : '';
+
+    bars.push(`
+      <button
+        type="button"
+        class="metro-bar-btn ${isAccented ? 'accented' : ''} ${isActive ? 'active' : ''}"
+        data-beat-bar="${i}"
+        aria-label="${i + 1}번 박자 강박 ${isAccented ? '켜짐' : '꺼짐'}"
+        aria-pressed="${isAccented ? 'true' : 'false'}"
+      >
+        <span class="metro-bar-track">
+          <span class="metro-bar-fill"></span>
+        </span>
+        ${subDotsHtml}
+      </button>
+    `);
+  }
+  return bars.join('');
+}
+
+function stopMetroTimer() {
+  if (state.metroTimerId !== null) {
+    clearInterval(state.metroTimerId);
+    state.metroTimerId = null;
+  }
+}
+
+function startMetroTimer() {
+  stopMetroTimer();
+  if (state.metroTimerMinutes <= 0) return;
+  if (state.metroTimerRemainingSec <= 0) {
+    state.metroTimerRemainingSec = state.metroTimerMinutes * 60;
+  }
+  updateMetroTimerUi();
+  state.metroTimerId = window.setInterval(() => {
+    if (!state.metroRunning) {
+      stopMetroTimer();
+      return;
+    }
+    state.metroTimerRemainingSec = Math.max(0, state.metroTimerRemainingSec - 1);
+    updateMetroTimerUi();
+    if (state.metroTimerRemainingSec <= 0) {
+      stopMetronome();
+      state.metroTimerRemainingSec = state.metroTimerMinutes * 60;
+      updateMetroTimerUi();
+      showToast('타이머가 종료되어 메트로놈을 정지했습니다.');
+    }
+  }, 1000);
+}
+
+function startMetronome() {
+  metronome.start();
+  state.metroRunning = true;
+  startMetroTimer();
+  updateMetroPlayBtnUi();
+}
+
+function stopMetronome() {
+  metronome.stop();
+  stopMetroTimer();
+  state.metroRunning = false;
+  state.metroActiveBeat = -1;
+  state.metroActiveSub = -1;
+  updateMetronomeBars(-1, -1);
+  updateMetroPlayBtnUi();
+}
+
+function toggleMetronome() {
+  if (state.metroRunning) {
+    stopMetronome();
+  } else {
+    startMetronome();
+  }
+}
+
+function setMetroTimerMinutes(minutes) {
+  state.metroTimerMinutes = minutes;
+  state.metroTimerRemainingSec = minutes * 60;
+  saveMetronomeSettings();
+  if (state.metroRunning) {
+    if (minutes > 0) {
+      startMetroTimer();
+    } else {
+      stopMetroTimer();
+    }
+  }
+  updateMetroTimerUi();
+}
+
+function updateMetroTimerUi() {
+  const pill = document.getElementById('metroTimerBtn');
+  if (!pill) return;
+  const isEnabled = state.metroTimerMinutes > 0;
+  pill.classList.toggle('active', isEnabled);
+  const textEl = pill.querySelector('.metro-timer-text');
+  if (textEl) {
+    textEl.textContent = isEnabled ? formatTimerClock(state.metroTimerRemainingSec) : '타이머 끄기';
+  }
+  pill.setAttribute(
+    'aria-label',
+    isEnabled ? `타이머 ${formatTimerClock(state.metroTimerRemainingSec)} 남음, 설정 열기` : '타이머 꺼짐, 설정 열기'
+  );
+}
+
+function updateMetroPlayBtnUi() {
+  const btn = document.getElementById('metroStartBtn');
+  if (!btn) return;
+  btn.classList.toggle('running', state.metroRunning);
+  btn.setAttribute('aria-label', state.metroRunning ? '메트로놈 정지' : '메트로놈 시작');
+  btn.innerHTML = getPlayStopIconSvg(state.metroRunning);
+}
+
+function bindBpmHoldButton(btn, delta) {
+  if (!btn) return;
+  let delayTimer = null;
+  let repeatTimer = null;
+
+  const stopHold = () => {
+    clearTimeout(delayTimer);
+    clearInterval(repeatTimer);
+    delayTimer = null;
+    repeatTimer = null;
+  };
+
+  btn.addEventListener('pointerdown', (e) => {
+    if (e.button !== undefined && e.button !== 0) return;
+    e.preventDefault();
+    setMetroBpm(state.metroBpm + delta);
+    stopHold();
+    delayTimer = window.setTimeout(() => {
+      repeatTimer = window.setInterval(() => {
+        setMetroBpm(state.metroBpm + delta);
+      }, 75);
+    }, 360);
+  });
+
+  btn.addEventListener('pointerup', stopHold);
+  btn.addEventListener('pointerleave', stopHold);
+  btn.addEventListener('pointercancel', stopHold);
+
+  btn.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      setMetroBpm(state.metroBpm + delta);
+    }
+  });
+}
+
 function renderMetronomeView() {
-  const spec = getSignatureSpec(state.metroSig);
-  const songsWithBpm = state.songs.filter((s) => Number(s.bpm) >= 40 && Number(s.bpm) <= 240);
+  const songsWithBpm = state.songs.filter((s) => Number(s.bpm) >= MIN_BPM && Number(s.bpm) <= MAX_BPM);
+  const subMeta = SUBDIVISION_META[state.metroSubdivision] || SUBDIVISION_META[1];
+  const timerEnabled = state.metroTimerMinutes > 0;
 
   els.main.innerHTML = `
     <section class="card metro-card">
-      <div class="bpm-display" id="metroBpmVal">${state.metroBpm}</div>
-      <div class="bpm-unit">BPM (${state.metroSig})</div>
-
-      <div class="beat-dots" id="metroBeatDots">
-        ${spec.accents
-          .map(
-            (acc, i) =>
-              `<div class="beat-dot ${acc === 2 ? 'accent-strong' : acc === 1 ? 'accent-med' : ''} ${state.metroRunning && state.metroActiveBeat === i ? 'active' : ''}" data-beat="${i}"></div>`
-          )
-          .join('')}
+      <div class="metro-bars-stage" id="metroBeatBars" role="group" aria-label="박자 시각화 (눌러서 강박 전환)">
+        ${buildBeatBarsHtml()}
       </div>
 
-      <input id="metroSlider" class="metro-slider" type="range" min="40" max="240" value="${state.metroBpm}" />
-
-      <div class="bpm-step-row">
-        <button class="btn" type="button" data-bpm-delta="-5">-5</button>
-        <button class="btn" type="button" data-bpm-delta="-1">-1</button>
-        <button class="btn" type="button" data-bpm-delta="1">+1</button>
-        <button class="btn" type="button" data-bpm-delta="5">+5</button>
+      <div class="metro-beats-row">
+        <div class="metro-beats-control">
+          <div class="metro-beats-head">
+            <label for="metroBeatsSlider" class="metro-beats-label">박자: <strong id="metroBeatsVal">${state.metroBeats}</strong></label>
+          </div>
+          <input
+            id="metroBeatsSlider"
+            class="metro-range metro-range-blue"
+            type="range"
+            min="${MIN_BEATS}"
+            max="${MAX_BEATS}"
+            step="1"
+            value="${state.metroBeats}"
+            aria-label="박자 수 조절"
+          />
+        </div>
+        <button
+          id="metroSubBtn"
+          class="metro-sub-btn ${state.metroSubdivision > 1 ? 'active' : ''}"
+          type="button"
+          aria-label="${subMeta.ariaLabel} (눌러서 변경)"
+          title="세분화 변경"
+        >
+          <span class="metro-sub-icon">${getSubdivisionIconSvg(state.metroSubdivision)}</span>
+          <span class="metro-sub-label">${subMeta.label}</span>
+        </button>
       </div>
 
-      <div class="sig-row">
-        ${['4/4', '3/4', '6/8']
-          .map(
-            (sig) =>
-              `<button class="btn toggle-btn ${state.metroSig === sig ? 'active' : ''}" type="button" data-sig="${sig}">${sig}</button>`
-          )
-          .join('')}
+      <div class="metro-bpm-section">
+        <div class="metro-bpm-caption">BPM</div>
+        <div class="metro-bpm-row">
+          <button
+            id="metroBpmMinus"
+            class="metro-circle-btn"
+            type="button"
+            aria-label="BPM 감소 (길게 눌러 연속 변경)"
+          >−</button>
+          <div class="bpm-display" id="metroBpmVal">${state.metroBpm}</div>
+          <button
+            id="metroBpmPlus"
+            class="metro-circle-btn"
+            type="button"
+            aria-label="BPM 증가 (길게 눌러 연속 변경)"
+          >+</button>
+        </div>
+
+        <input
+          id="metroSlider"
+          class="metro-range metro-slider"
+          type="range"
+          min="${MIN_BPM}"
+          max="${MAX_BPM}"
+          step="1"
+          value="${state.metroBpm}"
+          aria-label="BPM 슬라이더"
+        />
+
+        <div class="metro-tempo-name" id="metroTempoName">${getTempoName(state.metroBpm)}</div>
       </div>
 
-      <div class="field-row" style="margin-top:12px;">
-        <button class="btn btn-primary" type="button" id="metroStartBtn">${state.metroRunning ? '정지' : '시작'}</button>
-        <button class="btn" type="button" id="metroTapBtn">탭 템포</button>
+      <div class="metro-timer-row">
+        <button
+          id="metroTimerBtn"
+          class="metro-timer-pill ${timerEnabled ? 'active' : ''}"
+          type="button"
+          aria-label="${timerEnabled ? `타이머 ${formatTimerClock(state.metroTimerRemainingSec)} 남음, 설정 열기` : '타이머 꺼짐, 설정 열기'}"
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="13" r="8"/>
+            <path d="M12 9v4l2.5 1.5"/>
+            <path d="M9 2h6"/>
+          </svg>
+          <span class="metro-timer-text">${timerEnabled ? formatTimerClock(state.metroTimerRemainingSec) : '타이머 끄기'}</span>
+        </button>
+      </div>
+
+      <div class="metro-bottom-actions">
+        <div class="metro-side-action">
+          <button
+            id="metroSettingsBtn"
+            class="metro-aux-btn"
+            type="button"
+            aria-label="박자 소리 설정"
+          >
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3"/>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+            </svg>
+          </button>
+          <span class="metro-side-caption" id="metroSoundCaption">${escapeHtml(getSoundLabel(state.metroSound))}</span>
+        </div>
+
+        <button
+          id="metroStartBtn"
+          class="metro-play-btn ${state.metroRunning ? 'running' : ''}"
+          type="button"
+          aria-label="${state.metroRunning ? '메트로놈 정지' : '메트로놈 시작'}"
+        >
+          ${getPlayStopIconSvg(state.metroRunning)}
+        </button>
+
+        <div class="metro-side-action">
+          <button
+            id="metroTapBtn"
+            class="metro-aux-btn"
+            type="button"
+            aria-label="탭 템포"
+          >
+            <span class="metro-tap-text">TAP</span>
+          </button>
+          <span class="metro-side-caption">탭 템포</span>
+        </div>
       </div>
     </section>
 
@@ -1335,19 +1684,22 @@ function renderMetronomeView() {
   `;
 
   els.main.onclick = (e) => {
-    const deltaBtn = e.target.closest('[data-bpm-delta]');
-    if (deltaBtn) {
-      setMetroBpm(state.metroBpm + Number(deltaBtn.dataset.bpmDelta));
+    const barBtn = e.target.closest('[data-beat-bar]');
+    if (barBtn) {
+      const idx = Number(barBtn.dataset.beatBar);
+      if (Number.isInteger(idx) && idx >= 0 && idx < state.metroBeats) {
+        const nextAccents = [...state.metroAccents];
+        nextAccents[idx] = !nextAccents[idx];
+        state.metroAccents = normalizeAccents(state.metroBeats, nextAccents);
+        metronome.setAccents(state.metroAccents);
+        saveMetronomeSettings();
+        barBtn.classList.toggle('accented', state.metroAccents[idx]);
+        barBtn.setAttribute('aria-pressed', state.metroAccents[idx] ? 'true' : 'false');
+        barBtn.setAttribute('aria-label', `${idx + 1}번 박자 강박 ${state.metroAccents[idx] ? '켜짐' : '꺼짐'}`);
+      }
       return;
     }
-    const sigBtn = e.target.closest('[data-sig]');
-    if (sigBtn) {
-      state.metroSig = sigBtn.dataset.sig;
-      metronome.setSignature(state.metroSig);
-      updateChrome();
-      renderMetronomeView();
-      return;
-    }
+
     const loadBtn = e.target.closest('[data-load-bpm]');
     if (loadBtn) {
       setMetroBpm(Number(loadBtn.dataset.loadBpm));
@@ -1355,19 +1707,26 @@ function renderMetronomeView() {
     }
   };
 
+  bindBpmHoldButton(document.getElementById('metroBpmMinus'), -1);
+  bindBpmHoldButton(document.getElementById('metroBpmPlus'), 1);
+
   document.getElementById('metroSlider')?.addEventListener('input', (e) => {
     setMetroBpm(Number(e.target.value));
   });
 
-  document.getElementById('metroStartBtn')?.addEventListener('click', () => {
-    state.metroRunning = metronome.toggle();
-    if (!state.metroRunning) {
-      state.metroActiveBeat = -1;
-      updateMetronomeDots(-1);
-    }
-    const btn = document.getElementById('metroStartBtn');
-    if (btn) btn.textContent = state.metroRunning ? '정지' : '시작';
+  document.getElementById('metroBeatsSlider')?.addEventListener('input', (e) => {
+    setMetroBeats(Number(e.target.value));
   });
+
+  document.getElementById('metroSubBtn')?.addEventListener('click', () => {
+    const idx = SUBDIVISIONS.indexOf(state.metroSubdivision);
+    const nextSub = SUBDIVISIONS[(idx + 1) % SUBDIVISIONS.length];
+    setMetroSubdivision(nextSub);
+  });
+
+  document.getElementById('metroTimerBtn')?.addEventListener('click', openMetroTimerModal);
+  document.getElementById('metroSettingsBtn')?.addEventListener('click', openMetroSoundModal);
+  document.getElementById('metroStartBtn')?.addEventListener('click', toggleMetronome);
 
   document.getElementById('metroTapBtn')?.addEventListener('click', () => {
     const now = performance.now();
@@ -1389,19 +1748,149 @@ function renderMetronomeView() {
 }
 
 function setMetroBpm(bpm) {
-  state.metroBpm = clamp(Math.round(bpm), 40, 240);
+  state.metroBpm = clampBpm(bpm);
   metronome.setBpm(state.metroBpm);
+  saveMetronomeSettings();
   const valEl = document.getElementById('metroBpmVal');
   const sliderEl = document.getElementById('metroSlider');
+  const tempoEl = document.getElementById('metroTempoName');
   if (valEl) valEl.textContent = String(state.metroBpm);
   if (sliderEl) sliderEl.value = String(state.metroBpm);
+  if (tempoEl) tempoEl.textContent = getTempoName(state.metroBpm);
   if (state.view === 'metronome') updateChrome();
 }
 
-function updateMetronomeDots(activeBeat) {
-  const dots = document.querySelectorAll('#metroBeatDots .beat-dot');
-  dots.forEach((dot, idx) => {
-    dot.classList.toggle('active', idx === activeBeat);
+function setMetroBeats(beats) {
+  state.metroBeats = clampBeats(beats);
+  state.metroAccents = normalizeAccents(state.metroBeats, state.metroAccents);
+  metronome.setBeats(state.metroBeats, state.metroAccents);
+  saveMetronomeSettings();
+
+  const valEl = document.getElementById('metroBeatsVal');
+  const barsEl = document.getElementById('metroBeatBars');
+  if (valEl) valEl.textContent = String(state.metroBeats);
+  if (barsEl) barsEl.innerHTML = buildBeatBarsHtml();
+  if (state.view === 'metronome') updateChrome();
+}
+
+function setMetroSubdivision(subdivision) {
+  state.metroSubdivision = subdivision;
+  metronome.setSubdivision(subdivision);
+  saveMetronomeSettings();
+
+  const subMeta = SUBDIVISION_META[subdivision] || SUBDIVISION_META[1];
+  const btn = document.getElementById('metroSubBtn');
+  if (btn) {
+    btn.classList.toggle('active', subdivision > 1);
+    btn.setAttribute('aria-label', `${subMeta.ariaLabel} (눌러서 변경)`);
+    btn.innerHTML = `
+      <span class="metro-sub-icon">${getSubdivisionIconSvg(subdivision)}</span>
+      <span class="metro-sub-label">${subMeta.label}</span>
+    `;
+  }
+  const barsEl = document.getElementById('metroBeatBars');
+  if (barsEl) barsEl.innerHTML = buildBeatBarsHtml();
+}
+
+function updateMetronomeBars(activeBeat, activeSub = 0) {
+  const bars = document.querySelectorAll('#metroBeatBars .metro-bar-btn');
+  bars.forEach((bar, idx) => {
+    const isActive = idx === activeBeat;
+    bar.classList.toggle('active', isActive);
+    const subDots = bar.querySelectorAll('.metro-sub-dot');
+    if (subDots.length > 0) {
+      subDots.forEach((dot, sIdx) => {
+        dot.classList.toggle('active', isActive && sIdx === activeSub);
+      });
+    }
+  });
+}
+
+function openMetroSoundModal() {
+  openModal(`
+    <div class="modal-header">
+      <h3>박자 소리 선택</h3>
+      <button class="icon-btn" type="button" id="closeModalBtn" aria-label="닫기">✕</button>
+    </div>
+    <div class="metro-radio-list" role="radiogroup" aria-label="박자 소리 목록">
+      ${SOUND_TYPES.map(
+        (sound) => `
+          <label class="metro-radio-item ${state.metroSound === sound.id ? 'selected' : ''}">
+            <input
+              type="radio"
+              name="metroSoundOption"
+              value="${sound.id}"
+              ${state.metroSound === sound.id ? 'checked' : ''}
+            />
+            <span class="metro-radio-circle" aria-hidden="true"></span>
+            <span class="metro-radio-body">
+              <span class="metro-radio-title">${escapeHtml(sound.label)}</span>
+              <span class="metro-radio-desc">${escapeHtml(sound.description)}</span>
+            </span>
+          </label>
+        `
+      ).join('')}
+    </div>
+  `);
+
+  document.getElementById('closeModalBtn')?.addEventListener('click', closeModal);
+  const radios = els.modalCard.querySelectorAll('input[name="metroSoundOption"]');
+  radios.forEach((input) => {
+    input.addEventListener('change', (e) => {
+      const soundId = e.target.value;
+      state.metroSound = soundId;
+      metronome.setSound(soundId);
+      saveMetronomeSettings();
+      metronome.previewSound(soundId);
+
+      els.modalCard.querySelectorAll('.metro-radio-item').forEach((item) => {
+        const itemInput = item.querySelector('input');
+        item.classList.toggle('selected', itemInput?.value === soundId);
+      });
+      const caption = document.getElementById('metroSoundCaption');
+      if (caption) caption.textContent = getSoundLabel(soundId);
+    });
+  });
+}
+
+function openMetroTimerModal() {
+  const canReset =
+    state.metroTimerMinutes > 0 && state.metroTimerRemainingSec < state.metroTimerMinutes * 60;
+
+  openModal(`
+    <div class="modal-header">
+      <h3>타이머 설정</h3>
+      <button class="icon-btn" type="button" id="closeModalBtn" aria-label="닫기">✕</button>
+    </div>
+    <p class="small muted" style="margin:0 0 12px;">설정한 시간이 지나면 메트로놈이 자동으로 정지합니다.</p>
+    <div class="metro-timer-grid">
+      ${TIMER_PRESETS.map((mins) => {
+        const label = mins === 0 ? '끄기' : `${mins}분`;
+        const isActive = state.metroTimerMinutes === mins;
+        return `<button class="btn toggle-btn ${isActive ? 'active' : ''}" type="button" data-timer-min="${mins}">${label}</button>`;
+      }).join('')}
+    </div>
+    ${
+      canReset
+        ? `<button class="btn btn-block" type="button" id="resetMetroTimerBtn" style="margin-top:12px;">남은 시간 초기화 (${formatTimerClock(state.metroTimerMinutes * 60)})</button>`
+        : ''
+    }
+  `);
+
+  document.getElementById('closeModalBtn')?.addEventListener('click', closeModal);
+  els.modalCard.querySelectorAll('[data-timer-min]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const mins = Number(btn.dataset.timerMin);
+      setMetroTimerMinutes(mins);
+      closeModal();
+      showToast(mins === 0 ? '타이머를 껐습니다.' : `타이머를 ${mins}분으로 설정했습니다.`);
+    });
+  });
+
+  document.getElementById('resetMetroTimerBtn')?.addEventListener('click', () => {
+    setMetroTimerMinutes(state.metroTimerMinutes);
+    closeModal();
+    showToast('타이머를 초기화했습니다.');
   });
 }
 
