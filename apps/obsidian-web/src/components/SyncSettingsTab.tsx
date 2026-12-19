@@ -392,7 +392,11 @@ export const SyncSettingsTab: React.FC = () => {
               앱을 지우지 않아도 자동으로 새 버전을 받아옵니다. 바로 적용하려면 아래 버튼을 누르세요. (오프라인 저장 노트는 유지됩니다)
             </p>
           </div>
-          {pwaState.needRefresh ? (
+          {pwaState.registrationError ? (
+            <span className="inline-flex items-center gap-1 rounded-full bg-red-500/12 px-2.5 py-1 text-[11px] font-semibold text-red-700 dark:text-red-300">
+              서비스 워커 등록 실패
+            </span>
+          ) : pwaState.needRefresh ? (
             <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/12 px-2.5 py-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
               새 버전 있음
             </span>
@@ -407,6 +411,17 @@ export const SyncSettingsTab: React.FC = () => {
           <span className="font-medium text-[var(--muted)]">현재 앱 버전</span>
           <span className="font-mono font-semibold text-[var(--ink)]">{appVersion.display}</span>
         </div>
+
+        {pwaState.registrationError ? (
+          <p className="rounded-xl bg-red-500/8 px-3 py-2 text-xs leading-relaxed text-red-700 dark:text-red-300">
+            서비스 워커 등록 실패: {pwaState.registrationError}
+            <span className="mt-0.5 block text-[var(--muted)]">
+              아래 업데이트 버튼을 누르면 등록을 다시 시도합니다.
+            </span>
+          </p>
+        ) : pwaState.registering ? (
+          <p className="text-xs text-[var(--muted)]">서비스 워커 등록 중…</p>
+        ) : null}
 
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -439,7 +454,7 @@ export const SyncSettingsTab: React.FC = () => {
                 } else if (res.status === 'unsupported') {
                   setUpdateFeedback({
                     tone: 'info',
-                    text: '이 환경에서는 PWA 서비스 워커가 비활성화되어 있습니다.',
+                    text: '이 브라우저에서는 서비스 워커를 지원하지 않아 PWA 업데이트를 확인할 수 없습니다.',
                   });
                 } else {
                   setUpdateFeedback({

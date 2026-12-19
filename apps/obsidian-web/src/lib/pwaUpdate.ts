@@ -9,6 +9,10 @@ export interface AppVersionInfo {
 export interface PwaState {
   offlineReady: boolean;
   needRefresh: boolean;
+  /** True while the initial registerSW() call has not settled yet. */
+  registering: boolean;
+  /** Last service worker registration failure, shown in settings instead of a generic message. */
+  registrationError: string | null;
 }
 
 export type PwaUpdateStage = 'checking' | 'downloading' | 'activating';
@@ -33,7 +37,10 @@ export interface CheckForPwaUpdateOptions {
     reload?: () => void;
     isOnline?: () => boolean;
     swUrl?: string;
+    baseUrl?: string;
     registration?: ServiceWorkerRegistration;
+    registrationPromise?: Promise<ServiceWorkerRegistration | undefined>;
+    registrationWaitTimeoutMs?: number;
   };
 }
 
@@ -41,16 +48,54 @@ const VISIBILITY_CHECK_MIN_INTERVAL_MS = 60_000;
 const PERIODIC_CHECK_INTERVAL_MS = 30 * 60_000;
 const DEFAULT_UPDATE_TIMEOUT_MS = 45_000;
 const SKIP_WAITING_TIMEOUT_MS = 5_000;
+const REGISTRATION_WAIT_TIMEOUT_MS = 10_000;
 
 let registeredSwUrl: string | undefined;
 let registeredSwRegistration: ServiceWorkerRegistration | undefined;
 let lastBackgroundCheckAt = 0;
 let initialized = false;
+/** Settles when the initial registerSW() succeeds or fails; checkForPwaUpdate awaits it. */
+let initialRegistrationPromise: Promise<ServiceWorkerRegistration | undefined> | null = null;
+let settleInitialRegistration: ((registration: ServiceWorkerRegistration | undefined) => void) | null =
+  null;
 
 let pwaState: PwaState = {
   offlineReady: false,
   needRefresh: false,
+  registering: false,
+  registrationError: null,
 };
+
+export function describeRegistrationError(error: unknown): string {
+  if (error instanceof Error) {
+    return error.name && error.name !== 'Error'
+      ? `${error.name}: ${error.message}`
+      : error.message;
+  }
+  return String(error);
+}
+
+function recordRegistrationError(error: unknown): string {
+  const message = describeRegistrationError(error);
+  setPwaState({ registering: false, registrationError: message });
+  return message;
+}
+
+/** Internal: reset module state between unit tests. */
+export function __resetPwaUpdaterForTests(): void {
+  registeredSwUrl = undefined;
+  registeredSwRegistration = undefined;
+  lastBackgroundCheckAt = 0;
+  initialized = false;
+  initialRegistrationPromise = null;
+  settleInitialRegistration = null;
+  pwaState = {
+    offlineReady: false,
+    needRefresh: false,
+    registering: false,
+    registrationError: null,
+  };
+}
 
 const stateListeners = new Set<(state: PwaState) => void>();
 
@@ -144,43 +189,66 @@ export function initPwaUpdater(): void {
   if (initialized) return;
   initialized = true;
 
-  registerSW({
-    immediate: true,
-    onOfflineReady() {
-      setPwaState({ offlineReady: true });
-    },
-    onNeedRefresh() {
-      setPwaState({ needRefresh: true });
-    },
-    onRegisterError(error) {
-      console.warn('[PWA] Service worker registration error:', error);
-    },
-    onRegisteredSW(swUrl, registration) {
-      if (!registration) return;
-      registeredSwUrl = swUrl;
-      registeredSwRegistration = registration;
-
-      void ensureNoCacheRegistration(swUrl, registration);
-
-      if (typeof document !== 'undefined') {
-        document.addEventListener('visibilitychange', () => {
-          if (document.visibilityState !== 'visible') return;
-          const now = Date.now();
-          if (now - lastBackgroundCheckAt < VISIBILITY_CHECK_MIN_INTERVAL_MS) return;
-          lastBackgroundCheckAt = now;
-          void checkBackgroundSwUpdate(swUrl, registration);
-        });
-      }
-
-      if (typeof window !== 'undefined') {
-        window.setInterval(() => {
-          if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
-          lastBackgroundCheckAt = Date.now();
-          void checkBackgroundSwUpdate(swUrl, registration);
-        }, PERIODIC_CHECK_INTERVAL_MS);
-      }
-    },
+  setPwaState({ registering: true, registrationError: null });
+  initialRegistrationPromise = new Promise<ServiceWorkerRegistration | undefined>((resolve) => {
+    settleInitialRegistration = resolve;
   });
+
+  try {
+    registerSW({
+      immediate: true,
+      onOfflineReady() {
+        setPwaState({ offlineReady: true });
+      },
+      onNeedRefresh() {
+        setPwaState({ needRefresh: true });
+      },
+      onRegisterError(error) {
+        console.warn('[PWA] Service worker registration error:', error);
+        recordRegistrationError(error);
+        settleInitialRegistration?.(undefined);
+        settleInitialRegistration = null;
+      },
+      onRegisteredSW(swUrl, registration) {
+        if (!registration) {
+          recordRegistrationError(new Error('서비스 워커 등록 정보를 받지 못했습니다.'));
+          settleInitialRegistration?.(undefined);
+          settleInitialRegistration = null;
+          return;
+        }
+        registeredSwUrl = swUrl;
+        registeredSwRegistration = registration;
+        setPwaState({ registering: false, registrationError: null });
+        settleInitialRegistration?.(registration);
+        settleInitialRegistration = null;
+
+        void ensureNoCacheRegistration(swUrl, registration);
+
+        if (typeof document !== 'undefined') {
+          document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState !== 'visible') return;
+            const now = Date.now();
+            if (now - lastBackgroundCheckAt < VISIBILITY_CHECK_MIN_INTERVAL_MS) return;
+            lastBackgroundCheckAt = now;
+            void checkBackgroundSwUpdate(swUrl, registration);
+          });
+        }
+
+        if (typeof window !== 'undefined') {
+          window.setInterval(() => {
+            if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+            lastBackgroundCheckAt = Date.now();
+            void checkBackgroundSwUpdate(swUrl, registration);
+          }, PERIODIC_CHECK_INTERVAL_MS);
+        }
+      },
+    });
+  } catch (error) {
+    console.warn('[PWA] Service worker registration error:', error);
+    recordRegistrationError(error);
+    settleInitialRegistration?.(undefined);
+    settleInitialRegistration = null;
+  }
 }
 
 function resolveSwScriptUrl(
@@ -224,19 +292,58 @@ export async function checkForPwaUpdate(
   const fetchFn = _deps?.fetch ?? fetch;
   const reloadFn = _deps?.reload ?? (() => window.location.reload());
 
+  onProgress?.('checking');
+
   let registration = _deps?.registration ?? registeredSwRegistration;
-  if (!registration) {
-    registration = await swContainer.getRegistration();
-  }
-  if (!registration) {
-    const regs = await swContainer.getRegistrations();
-    registration = regs[0];
-  }
-  if (!registration) {
-    return { status: 'unsupported' };
+
+  // If the initial registerSW() is still in flight, wait for it to settle
+  // before deciding there is no registration.
+  const pendingRegistration = _deps?.registrationPromise ?? initialRegistrationPromise;
+  if (!registration && pendingRegistration) {
+    const waitMs = _deps?.registrationWaitTimeoutMs ?? REGISTRATION_WAIT_TIMEOUT_MS;
+    registration = await Promise.race([
+      pendingRegistration.catch(() => undefined),
+      new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), waitMs)),
+    ]);
+    registration ??= registeredSwRegistration;
   }
 
-  onProgress?.('checking');
+  if (!registration) {
+    try {
+      registration = await swContainer.getRegistration();
+      if (!registration) {
+        const regs = await swContainer.getRegistrations();
+        registration = regs[0];
+      }
+    } catch {
+      // Fall through to the direct re-register attempt below.
+    }
+  }
+
+  if (!registration) {
+    // No registration found (initial registration failed, never ran, or this
+    // page is served from a different origin/path than expected): retry
+    // registering sw.js directly under the build base URL, and surface the
+    // real error if that also fails instead of claiming SW is "disabled".
+    const baseUrl = _deps?.baseUrl ?? import.meta.env.BASE_URL ?? '/';
+    const scope = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
+    const retrySwUrl = _deps?.swUrl ?? `${scope}sw.js`;
+    try {
+      registration = await swContainer.register(retrySwUrl, {
+        scope,
+        updateViaCache: 'none',
+      });
+      registeredSwUrl = retrySwUrl;
+      registeredSwRegistration = registration;
+      setPwaState({ registering: false, registrationError: null });
+    } catch (err) {
+      const message = recordRegistrationError(err);
+      return {
+        status: 'error',
+        message: `서비스 워커 등록 실패: ${message} (${retrySwUrl})`,
+      };
+    }
+  }
 
   const swUrl = resolveSwScriptUrl(registration, _deps?.swUrl);
 

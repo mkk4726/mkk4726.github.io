@@ -1,10 +1,25 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { registerSW } from 'virtual:pwa-register';
 import {
+  __resetPwaUpdaterForTests,
   checkForPwaUpdate,
   formatAppVersion,
   getAppVersionInfo,
+  getPwaState,
+  initPwaUpdater,
   type PwaUpdateStage,
 } from '../pwaUpdate';
+
+vi.mock('virtual:pwa-register', () => ({
+  registerSW: vi.fn(),
+}));
+
+const registerSWMock = vi.mocked(registerSW);
+
+beforeEach(() => {
+  __resetPwaUpdaterForTests();
+  registerSWMock.mockReset();
+});
 
 class MockEventTarget {
   private listeners = new Map<string, Set<EventListenerOrEventListenerObject>>();
@@ -237,5 +252,128 @@ describe('checkForPwaUpdate', () => {
 
     expect(result.status).toBe('error');
     expect(reload).not.toHaveBeenCalled();
+  });
+});
+
+describe('service worker registration recovery', () => {
+  it('retries registering sw.js under the base URL when no registration exists', async () => {
+    const reg = new MockRegistration();
+    reg.updateViaCache = 'none';
+    const sw = new MockSwContainer(undefined);
+    sw.register.mockResolvedValue(reg as unknown as ServiceWorkerRegistration);
+    const fetchMock = vi.fn(async () => new Response('', { status: 200 }));
+
+    const result = await checkForPwaUpdate({
+      _deps: {
+        serviceWorker: sw as unknown as ServiceWorkerContainer,
+        baseUrl: '/vault-pocket/',
+        fetch: fetchMock as unknown as typeof fetch,
+        isOnline: () => true,
+        reload: vi.fn(),
+      },
+    });
+
+    expect(sw.register).toHaveBeenCalledWith('/vault-pocket/sw.js', {
+      scope: '/vault-pocket/',
+      updateViaCache: 'none',
+    });
+    expect(reg.update).toHaveBeenCalledTimes(1);
+    expect(result).toEqual({ status: 'up-to-date' });
+    expect(getPwaState().registrationError).toBeNull();
+  });
+
+  it('returns and stores the real error when the registration retry also fails', async () => {
+    const sw = new MockSwContainer(undefined);
+    const failure = new Error('Failed to register a ServiceWorker for scope');
+    failure.name = 'SecurityError';
+    sw.register.mockRejectedValue(failure);
+
+    const result = await checkForPwaUpdate({
+      _deps: {
+        serviceWorker: sw as unknown as ServiceWorkerContainer,
+        baseUrl: '/vault-pocket/',
+        fetch: vi.fn() as unknown as typeof fetch,
+        isOnline: () => true,
+        reload: vi.fn(),
+      },
+    });
+
+    expect(result.status).toBe('error');
+    if (result.status === 'error') {
+      expect(result.message).toContain('서비스 워커 등록 실패');
+      expect(result.message).toContain('SecurityError: Failed to register a ServiceWorker');
+      expect(result.message).toContain('/vault-pocket/sw.js');
+    }
+    expect(getPwaState().registrationError).toContain('SecurityError');
+    expect(getPwaState().registering).toBe(false);
+  });
+
+  it('waits for an in-flight initial registration before judging', async () => {
+    const reg = new MockRegistration();
+    reg.updateViaCache = 'none';
+    const sw = new MockSwContainer(undefined);
+    const fetchMock = vi.fn(async () => new Response('', { status: 200 }));
+    const registrationPromise = new Promise<ServiceWorkerRegistration | undefined>((resolve) =>
+      setTimeout(() => resolve(reg as unknown as ServiceWorkerRegistration), 20),
+    );
+
+    const result = await checkForPwaUpdate({
+      _deps: {
+        serviceWorker: sw as unknown as ServiceWorkerContainer,
+        registrationPromise,
+        baseUrl: '/vault-pocket/',
+        fetch: fetchMock as unknown as typeof fetch,
+        isOnline: () => true,
+        reload: vi.fn(),
+      },
+    });
+
+    expect(result).toEqual({ status: 'up-to-date' });
+    expect(sw.register).not.toHaveBeenCalled();
+    expect(reg.update).toHaveBeenCalledTimes(1);
+  });
+
+  it('stores the initial registration error in state, then clears it on a successful retry', async () => {
+    let capturedOptions: Parameters<typeof registerSW>[0];
+    registerSWMock.mockImplementation((options) => {
+      capturedOptions = options;
+      return vi.fn(async () => undefined);
+    });
+
+    initPwaUpdater();
+    expect(getPwaState().registering).toBe(true);
+
+    capturedOptions!.onRegisterError?.(new Error('script load failed'));
+    expect(getPwaState().registering).toBe(false);
+    expect(getPwaState().registrationError).toBe('script load failed');
+
+    const reg = new MockRegistration();
+    reg.updateViaCache = 'none';
+    const sw = new MockSwContainer(undefined);
+    sw.register.mockResolvedValue(reg as unknown as ServiceWorkerRegistration);
+    const fetchMock = vi.fn(async () => new Response('', { status: 200 }));
+
+    const result = await checkForPwaUpdate({
+      _deps: {
+        serviceWorker: sw as unknown as ServiceWorkerContainer,
+        baseUrl: '/vault-pocket/',
+        fetch: fetchMock as unknown as typeof fetch,
+        isOnline: () => true,
+        reload: vi.fn(),
+      },
+    });
+
+    expect(result).toEqual({ status: 'up-to-date' });
+    expect(getPwaState().registrationError).toBeNull();
+  });
+
+  it('reports unsupported only when the serviceWorker API itself is missing', async () => {
+    vi.stubGlobal('navigator', { onLine: true });
+    try {
+      const result = await checkForPwaUpdate();
+      expect(result).toEqual({ status: 'unsupported' });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
