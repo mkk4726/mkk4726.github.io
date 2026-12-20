@@ -261,6 +261,20 @@ describe('syncEngine offline-first behavior', () => {
     expect(cached?.content).toBe('offline edit 2\n');
   });
 
+  it('marks a 401 sign_in_required flush as a login-required device save and keeps the note', async () => {
+    await seedSyncedNote('original\n', 'sha-base');
+    await saveNoteOptimistic(config, PATH, '하루기록 초안\n', 'msg');
+    mocks.putFileContents.mockRejectedValueOnce(new GitHubError('sign_in_required', 401));
+
+    const outcome = await flushPendingOps(config, true);
+
+    expect(outcome.errors).toBe(1);
+    const pending = await db.pendingOps.get(PATH);
+    expect(pending?.status).toBe('error');
+    expect(pending?.content).toBe('하루기록 초안\n');
+    expect(pending?.errorMessage).toBe('기기에 저장됨 · 로그인 필요');
+  });
+
   it('does not hit network and keeps ops queued when flushing offline', async () => {
     await seedSyncedNote('original\n', 'sha-base');
     vi.stubGlobal('navigator', { onLine: false });

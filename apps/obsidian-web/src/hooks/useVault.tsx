@@ -26,6 +26,20 @@ import {
 } from '../lib/db';
 import { fetchServerVaultStatus, type ServerVaultStatusState } from '../lib/github';
 import {
+  isLoginBlockedState,
+  shouldKeepLocalVaultVisible,
+  shouldReusePersistedServerSession,
+} from '../lib/bootSession';
+import { describeFlushResult } from '../lib/syncFeedback';
+import {
+  confirmDestructiveReset,
+  downloadTextFile,
+  formatPendingOpsJson,
+  formatPendingOpsMarkdown,
+  isLoginRequiredPendingOp,
+} from '../lib/pendingExport';
+import { clearAppCachesAndWorkers } from '../lib/appCacheReset';
+import {
   flushPendingOps,
   loadBinaryAsset,
   loadNote,
@@ -174,6 +188,9 @@ interface VaultContextValue {
   getAsset: (entry: TreeEntry) => Promise<CachedAsset | null>;
   togglePin: (path: string) => Promise<void>;
   syncNow: (forceTree?: boolean) => Promise<void>;
+  resetAppCachesPreservingQueue: () => Promise<void>;
+  resetLocalVaultData: () => Promise<void>;
+  exportPendingOps: (format: 'markdown' | 'json') => Promise<void>;
   resolveConflictOp: (
     path: string,
     resolution: 'keep_local' | 'use_remote' | 'save_copy',
@@ -403,7 +420,10 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           srvReady = true;
           nextViewerName = serverStatus.viewerName;
           await saveServerSession({ confirmed: true, viewerName: nextViewerName });
-        } else if (serverStatus.state === 'unauthorized') {
+        } else if (
+          serverStatus.state === 'unauthorized' ||
+          serverStatus.state === 'sign_in_required'
+        ) {
           srvReady = false;
           nextViewerName = '';
           await saveServerSession({ confirmed: false, viewerName: '' });
@@ -411,14 +431,18 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           srvReady = false;
           nextViewerName = serverStatus.viewerName;
           await saveServerSession({ confirmed: false, viewerName: '' });
-        } else if (persistedServer.confirmed) {
+        } else if (
+          shouldReusePersistedServerSession(serverStatus.state, persistedServer.confirmed)
+        ) {
           srvReady = true;
           nextViewerName = persistedServer.viewerName;
           nextServerStatusState = 'configured';
         } else {
           await saveServerSession({ confirmed: false, viewerName: '' });
         }
-      } else if (persistedServer.confirmed) {
+      } else if (
+        shouldReusePersistedServerSession(null, persistedServer.confirmed)
+      ) {
         srvReady = true;
         nextViewerName = persistedServer.viewerName;
         nextServerStatusState = 'configured';
@@ -461,7 +485,13 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         db.pendingOps.count(),
       ]);
       const hasLocalCache = cachedTreeCount > 0 || cachedNoteCount > 0 || pendingCount > 0;
-      const cacheOnlyFallback = !srvReady && !mergedCfg.pat.trim() && !navigator.onLine && hasLocalCache;
+      const cacheOnlyFallback = shouldKeepLocalVaultVisible({
+        serverReady: srvReady,
+        hasPat: Boolean(mergedCfg.pat.trim()),
+        hasLocalCache,
+        online: navigator.onLine,
+        loginBlocked: isLoginBlockedState(nextServerStatusState),
+      }) && !srvReady && !mergedCfg.pat.trim();
       offlineCacheOnlyRef.current = cacheOnlyFallback;
       setOfflineCacheOnly(cacheOnlyFallback);
 
@@ -508,7 +538,12 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         try {
           const outcome = await flushPendingOps(cfg, useServer);
           await refreshLocalMeta(true);
-          if (outcome.autoMerged > 0) {
+          if (outcome.errors > 0) {
+            const pendingAfter = await db.pendingOps.toArray();
+            const loginRequired = pendingAfter.some((op) => isLoginRequiredPendingOp(op));
+            const feedback = describeFlushResult(outcome, false, 0, loginRequired);
+            pushToast(feedback.text, feedback.tone);
+          } else if (outcome.autoMerged > 0) {
             pushToast(`원격 변경과 자동 병합하여 ${outcome.autoMerged}건 동기화했습니다.`, 'success');
             setNoteRevision((r) => r + 1);
           } else if (outcome.conflicts > 0) {
@@ -549,12 +584,18 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       setNoteRevision((r) => r + 1);
       return 'configured';
     }
-    if (status.state === 'unauthorized') {
+    if (status.state === 'unauthorized' || status.state === 'sign_in_required') {
       serverConfiguredRef.current = false;
       setServerConfigured(false);
       setViewerName('');
       await saveServerSession({ confirmed: false, viewerName: '' });
-      return 'unauthorized';
+      const pendingCount = await db.pendingOps.count();
+      const cachedNotes = await db.noteCache.count();
+      const keepLocal = pendingCount > 0 || cachedNotes > 0;
+      offlineCacheOnlyRef.current = keepLocal;
+      setOfflineCacheOnly(keepLocal);
+      await refreshLocalMeta(keepLocal || Boolean(configRef.current.pat.trim()));
+      return status.state;
     }
     if (status.state === 'unconfigured') {
       serverConfiguredRef.current = false;
@@ -586,7 +627,12 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             await syncTreeMetadata(cfg, useServer, false);
             await refreshLocalMeta(true);
             setNoteRevision((r) => r + 1);
-            if (outcome.autoMerged > 0) {
+            if (outcome.errors > 0) {
+              const pendingAfter = await db.pendingOps.toArray();
+              const loginRequired = pendingAfter.some((op) => isLoginRequiredPendingOp(op));
+              const feedback = describeFlushResult(outcome, false, 0, loginRequired);
+              pushToast(feedback.text, feedback.tone);
+            } else if (outcome.autoMerged > 0) {
               pushToast(`원격 변경과 자동 병합하여 ${outcome.autoMerged}건 동기화했습니다.`, 'success');
             } else if (outcome.conflicts > 0) {
               pushToast('원격 파일과 충돌이 있습니다. 설정에서 충돌을 해결해 주세요.', 'warning');
@@ -795,9 +841,18 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
     const remaining = await db.pendingOps.count();
     if (remaining === 0) return true;
-    return window.confirm(
-      `아직 GitHub에 커밋되지 않은 변경 ${remaining}건이 있습니다. 계속하면 이 변경사항이 삭제됩니다. 계속할까요?`,
-    );
+    const ops = await db.pendingOps.orderBy('updatedAt').toArray();
+    return confirmDestructiveReset({
+      pendingCount: remaining,
+      confirm: (message) => window.confirm(message),
+      exportFirst: () => {
+        downloadTextFile(
+          `vault-pocket-pending-${remaining}.md`,
+          formatPendingOpsMarkdown(ops),
+          'text/markdown;charset=utf-8',
+        );
+      },
+    });
   }, []);
 
   const updateConfig = useCallback(
@@ -1152,9 +1207,9 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             '이 주소(GitHub Pages)에서는 Cursor ID 로그인이 동작하지 않습니다. Cursor Apps에 게시된 앱 주소로 열어야 자동 연결됩니다.',
             'warning',
           );
-        } else if (statusState === 'unauthorized') {
+        } else if (statusState === 'unauthorized' || statusState === 'sign_in_required') {
           pushToast(
-            'Cursor ID 로그인이 필요합니다. 설정에서 새로고침하여 로그인해 주세요.',
+            'Cursor ID 로그인이 필요합니다. 설정에서 다시 로그인해 주세요. 미전송 노트는 기기에 남아 있습니다.',
             'warning',
           );
         } else if (statusState === 'unconfigured') {
@@ -1180,18 +1235,15 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         await refreshLocalMeta(true);
         setNoteRevision((r) => r + 1);
 
-        if (flushRes.conflicts > 0) {
-          pushToast(`충돌 ${flushRes.conflicts}건이 있습니다. 해결해 주세요.`, 'warning');
-        } else if (flushRes.synced > 0) {
-          pushToast(
-            `변경 ${flushRes.synced}건 커밋 완료${flushRes.autoMerged > 0 ? ` (자동 병합 ${flushRes.autoMerged}건)` : ''}`,
-            'success',
-          );
-        } else if (treeRes.changed) {
-          pushToast(`Vault 인덱스 갱신 완료 (${treeRes.count.toLocaleString()}개 파일)`, 'success');
-        } else {
-          pushToast('이미 최신 상태입니다.', 'info');
-        }
+        const pendingAfter = await db.pendingOps.toArray();
+        const loginRequired = pendingAfter.some((op) => isLoginRequiredPendingOp(op));
+        const feedback = describeFlushResult(
+          flushRes,
+          treeRes.changed,
+          treeRes.count,
+          loginRequired,
+        );
+        pushToast(feedback.text, feedback.tone);
 
         triggerBackgroundPrefetch(cfg, useServer);
       } catch (err) {
@@ -1226,6 +1278,53 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     },
     [pushToast, refreshLocalMeta],
   );
+
+  const exportPendingOps = useCallback(async (format: 'markdown' | 'json') => {
+    const ops = await db.pendingOps.orderBy('updatedAt').toArray();
+    if (ops.length === 0) {
+      pushToast('내보낼 미전송 노트가 없습니다.', 'info');
+      return;
+    }
+    if (format === 'json') {
+      downloadTextFile(
+        `vault-pocket-pending-${ops.length}.json`,
+        formatPendingOpsJson(ops),
+        'application/json;charset=utf-8',
+      );
+    } else {
+      downloadTextFile(
+        `vault-pocket-pending-${ops.length}.md`,
+        formatPendingOpsMarkdown(ops),
+        'text/markdown;charset=utf-8',
+      );
+    }
+    pushToast(`미전송 ${ops.length}건을 내보냈습니다.`, 'success');
+  }, [pushToast]);
+
+  const resetAppCachesPreservingQueue = useCallback(async () => {
+    const pendingCount = await db.pendingOps.count();
+    await clearAppCachesAndWorkers();
+    pushToast(
+      pendingCount > 0
+        ? `앱 캐시와 워커만 초기화했습니다. 미전송 ${pendingCount}건은 기기에 남아 있습니다.`
+        : '앱 캐시와 워커만 초기화했습니다.',
+      'success',
+    );
+    window.location.reload();
+  }, [pushToast]);
+
+  const resetLocalVaultData = useCallback(async () => {
+    const pendingCount = await db.pendingOps.count();
+    if (pendingCount === 0) {
+      if (!window.confirm('로컬 캐시와 대기 큐를 모두 지울까요? 미전송 노트는 없습니다.')) return;
+    } else if (!(await confirmDiscardPending(configRef.current))) {
+      return;
+    }
+    await clearVaultCaches();
+    await refreshLocalMeta(serverConfiguredRef.current || Boolean(configRef.current.pat.trim()));
+    setNoteRevision((r) => r + 1);
+    pushToast('로컬 캐시와 대기 큐를 비웠습니다.', 'info');
+  }, [confirmDiscardPending, pushToast, refreshLocalMeta]);
 
   const getCacheStats = useCallback(async () => {
     if (!isRealVaultMode()) {
@@ -1334,6 +1433,9 @@ export const VaultProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     getAsset,
     togglePin,
     syncNow,
+    resetAppCachesPreservingQueue,
+    resetLocalVaultData,
+    exportPendingOps,
     resolveConflictOp,
     getCacheStats,
     searchCachedContent,

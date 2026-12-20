@@ -4,7 +4,12 @@ import { getMimeTypeFromExt } from './wikilink';
 const GITHUB_API = 'https://api.github.com';
 const PROXY_API = '/api/vault';
 
-export type ServerVaultStatusState = 'configured' | 'unconfigured' | 'unauthorized' | 'unavailable';
+export type ServerVaultStatusState =
+  | 'configured'
+  | 'unconfigured'
+  | 'unauthorized'
+  | 'sign_in_required'
+  | 'unavailable';
 
 export type ServerVaultStatus =
   | {
@@ -23,8 +28,29 @@ export type ServerVaultStatus =
       state: 'unauthorized';
     }
   | {
+      state: 'sign_in_required';
+    }
+  | {
       state: 'unavailable';
     };
+
+const GATE_HTML_MARKERS =
+  /apps-gate|__cursor\/sign-in|__cursor\/state|An app made with Grok Build|sign_in_required/i;
+
+async function isLoginGateResponse(res: Response): Promise<boolean> {
+  if (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400) || res.redirected) {
+    return true;
+  }
+  if (res.status === 401) return true;
+  const contentType = res.headers.get('content-type') ?? '';
+  if (!/text\/html/i.test(contentType)) return false;
+  try {
+    const text = await res.clone().text();
+    return GATE_HTML_MARKERS.test(text);
+  } catch {
+    return false;
+  }
+}
 
 export class GitHubError extends Error {
   status: number;
@@ -74,8 +100,13 @@ export async function fetchServerVaultStatus(
     const res = await fetchImpl(`${PROXY_API}?action=status`, {
       headers: { Accept: 'application/json' },
       cache: 'no-store',
+      credentials: 'same-origin',
+      redirect: 'manual',
     });
-    if (res.status === 401 || res.status === 403) {
+    if (await isLoginGateResponse(res)) {
+      return { state: 'sign_in_required' };
+    }
+    if (res.status === 403) {
       return { state: 'unauthorized' };
     }
     if (!res.ok) {
@@ -158,11 +189,18 @@ async function proxyFetch<T>(query: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${PROXY_API}${query}`, {
     cache: 'no-store',
     ...init,
+    credentials: 'same-origin',
+    redirect: 'manual',
     headers: {
       Accept: 'application/json',
       ...(init?.headers ?? {}),
     },
   });
+  // A login-gate 302 or sign-in HTML must not be followed and parsed as a vault
+  // response. Surface it as sign_in_required so the pending queue stays labeled.
+  if (await isLoginGateResponse(res)) {
+    throw new GitHubError('sign_in_required', 401);
+  }
   return parseJsonOrThrow<T>(res);
 }
 

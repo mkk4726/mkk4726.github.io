@@ -1,4 +1,5 @@
 import { registerSW } from 'virtual:pwa-register';
+import { clearAppCachesAndWorkers } from './appCacheReset';
 
 export interface AppVersionInfo {
   buildTime: string;
@@ -304,6 +305,14 @@ async function probeThenRegister(fetchFn: typeof fetch = fetch): Promise<void> {
     try {
       const resp = await fetchSwScriptBypassCache(defaultSwScriptUrl(), fetchFn);
       if (await isGatedSwResponse(resp)) {
+        // The old worker can keep serving a cached bundle after /sw.js starts
+        // redirecting. Drop that worker and Cache Storage, and leave IndexedDB
+        // pendingOps in place so unsent notes survive the cleanup.
+        try {
+          await clearAppCachesAndWorkers();
+        } catch (error) {
+          console.warn('[PWA] Failed to clear stale service worker caches:', error);
+        }
         setPwaState({
           registering: false,
           registrationError: null,

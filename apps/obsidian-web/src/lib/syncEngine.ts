@@ -415,16 +415,30 @@ async function flushPendingOpsNow(
             outcome.conflicts++;
           }
         } catch (nestedErr) {
+          const loginRequired =
+            nestedErr instanceof GitHubError &&
+            (nestedErr.status === 401 || /sign_in_required/i.test(nestedErr.message));
           await db.pendingOps.update(op.path, {
             status: 'error',
-            errorMessage: nestedErr instanceof Error ? nestedErr.message : '충돌 확인 실패',
+            errorMessage: loginRequired
+              ? '기기에 저장됨 · 로그인 필요'
+              : nestedErr instanceof Error
+                ? nestedErr.message
+                : '충돌 확인 실패',
           });
           outcome.errors++;
         }
       } else {
+        const loginRequired =
+          err instanceof GitHubError &&
+          (err.status === 401 || /sign_in_required/i.test(err.message));
         await db.pendingOps.update(op.path, {
           status: navigator.onLine ? 'error' : 'queued',
-          errorMessage: err instanceof Error ? err.message : '동기화 오류',
+          errorMessage: loginRequired
+            ? '기기에 저장됨 · 로그인 필요'
+            : err instanceof Error
+              ? err.message
+              : '동기화 오류',
         });
         outcome.errors++;
       }

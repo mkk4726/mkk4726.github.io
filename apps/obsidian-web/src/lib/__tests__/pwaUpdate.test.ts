@@ -561,7 +561,21 @@ describe('service worker registration recovery', () => {
       Object.defineProperty(resp, 'status', { value: 0 });
       return resp;
     });
+    const unregister = vi.fn(async () => true);
+    const cacheDelete = vi.fn(async () => true);
     vi.stubGlobal('fetch', fetchMock);
+    vi.stubGlobal('navigator', {
+      onLine: true,
+      serviceWorker: {
+        getRegistrations: vi.fn(async () => [{ unregister }]),
+      },
+    });
+    vi.stubGlobal('caches', {
+      keys: vi.fn(async () => ['workbox-precache']),
+      delete: cacheDelete,
+    });
+    const indexedDbOpen = vi.fn();
+    vi.stubGlobal('indexedDB', { open: indexedDbOpen });
     try {
       await initPwaUpdater();
     } finally {
@@ -569,6 +583,9 @@ describe('service worker registration recovery', () => {
     }
 
     expect(registerSWMock).not.toHaveBeenCalled();
+    expect(unregister).toHaveBeenCalledTimes(1);
+    expect(cacheDelete).toHaveBeenCalledWith('workbox-precache');
+    expect(indexedDbOpen).not.toHaveBeenCalled();
     expect(getPwaState().blockedByRedirect).toBe(true);
     expect(getPwaState().registering).toBe(false);
     expect(getPwaState().registrationError).toBeNull();

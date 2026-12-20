@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fetchServerVaultStatus } from '../github';
+import { fetchServerVaultStatus, GitHubError, putFileContents } from '../github';
 import { buildSampleVault } from '../sampleVault';
 import {
   CURSOR_APPS_URL,
@@ -31,6 +31,8 @@ describe('fetchServerVaultStatus', () => {
       expect.objectContaining({
         headers: { Accept: 'application/json' },
         cache: 'no-store',
+        credentials: 'same-origin',
+        redirect: 'manual',
       }),
     );
     expect(result).toEqual({
@@ -43,18 +45,52 @@ describe('fetchServerVaultStatus', () => {
     });
   });
 
-  it('returns unauthorized on 401 and 403 responses from published host gate', async () => {
-    for (const status of [401, 403]) {
-      const mockFetch = vi.fn(async () =>
-        new Response(JSON.stringify({ error: 'Unauthorized' }), {
-          status,
-          headers: { 'Content-Type': 'application/json' },
-        }),
-      );
+  it('returns sign_in_required on 401 from the published host gate', async () => {
+    const mockFetch = vi.fn(async () =>
+      new Response(JSON.stringify({ error: 'sign_in_required' }), {
+        status: 401,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
 
-      const result = await fetchServerVaultStatus(mockFetch as unknown as typeof fetch);
-      expect(result).toEqual({ state: 'unauthorized' });
-    }
+    const result = await fetchServerVaultStatus(mockFetch as unknown as typeof fetch);
+    expect(result).toEqual({ state: 'sign_in_required' });
+  });
+
+  it('returns unauthorized on 403', async () => {
+    const mockFetch = vi.fn(async () =>
+      new Response(JSON.stringify({ error: 'forbidden' }), {
+        status: 403,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+
+    const result = await fetchServerVaultStatus(mockFetch as unknown as typeof fetch);
+    expect(result).toEqual({ state: 'unauthorized' });
+  });
+
+  it('returns sign_in_required when the status request is a login-gate redirect', async () => {
+    const mockFetch = vi.fn(async () => {
+      const resp = new Response(null, { status: 200 });
+      Object.defineProperty(resp, 'type', { value: 'opaqueredirect' });
+      Object.defineProperty(resp, 'status', { value: 0 });
+      return resp;
+    });
+
+    const result = await fetchServerVaultStatus(mockFetch as unknown as typeof fetch);
+    expect(result).toEqual({ state: 'sign_in_required' });
+  });
+
+  it('returns sign_in_required when the status request returns the gate HTML page', async () => {
+    const mockFetch = vi.fn(async () =>
+      new Response('<!doctype html><title>An app made with Grok Build</title>', {
+        status: 200,
+        headers: { 'Content-Type': 'text/html; charset=utf-8' },
+      }),
+    );
+
+    const result = await fetchServerVaultStatus(mockFetch as unknown as typeof fetch);
+    expect(result).toEqual({ state: 'sign_in_required' });
   });
 
   it('returns unavailable on 404 (static hosting like GitHub Pages)', async () => {
@@ -108,6 +144,45 @@ describe('fetchServerVaultStatus', () => {
 
     const result = await fetchServerVaultStatus(mockFetch as unknown as typeof fetch);
     expect(result).toEqual({ state: 'unavailable' });
+  });
+
+  it('throws sign_in_required when a vault write hits the login-gate redirect', async () => {
+    const redirected = new Response(null, { status: 200 });
+    Object.defineProperty(redirected, 'type', { value: 'opaqueredirect' });
+    Object.defineProperty(redirected, 'status', { value: 0 });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => redirected),
+    );
+    try {
+      await expect(
+        putFileContents(
+          {
+            owner: 'mkk4726',
+            repo: 'obsidian-vault',
+            branch: 'main',
+            vaultRoot: 'posts',
+            pat: '',
+            dailyFolder: '일상과 목표/작은 걸음들/기록',
+            dailyPrefix: '하루기록 ',
+            tasksFolder: '일상과 목표/할 일',
+            tripFolder: 'Development/여행',
+            publicScheduleUrl: '',
+            timezone: 'Asia/Seoul',
+            theme: 'system',
+            quickLogTimestamp: true,
+          },
+          'posts/note.md',
+          '본문',
+          'web: update note.md',
+          'sha',
+          true,
+        ),
+      ).rejects.toMatchObject({ name: 'GitHubError', status: 401, message: 'sign_in_required' });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(GitHubError).toBeDefined();
   });
 });
 

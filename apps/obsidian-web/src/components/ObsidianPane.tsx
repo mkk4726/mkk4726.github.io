@@ -32,6 +32,7 @@ import { PropertiesEditor } from './PropertiesEditor';
 import { ObsidianEditor, type ObsidianEditorHandle } from './ObsidianEditor';
 import { MarkdownView } from './MarkdownView';
 import { BaseView } from './BaseView';
+import { triggerGateLoginReload } from './SyncSettingsTab';
 
 interface ObsidianPaneProps {
   tab: WorkspaceTab;
@@ -514,7 +515,12 @@ export const ObsidianPane: React.FC<ObsidianPaneProps> = ({
                 ? '원격 파일과 충돌이 감지되었습니다.'
                 : pendingOp.status === 'syncing'
                   ? 'GitHub에 동기화 중...'
-                  : '동기화 대기 중 (로컬에 안전 저장됨)'}
+                  : pendingOp.status === 'error' &&
+                      /sign_in_required|로그인 필요|unauthorized/i.test(pendingOp.errorMessage ?? '')
+                    ? '기기에 저장됨 · 로그인 필요'
+                    : pendingOp.status === 'error'
+                      ? pendingOp.errorMessage || '동기화 오류'
+                      : '기기에 저장됨 · 전송 대기'}
             </span>
             {pendingOp.status === 'conflict' && (
               <button
@@ -525,6 +531,16 @@ export const ObsidianPane: React.FC<ObsidianPaneProps> = ({
                 해결
               </button>
             )}
+            {pendingOp.status === 'error' &&
+              /sign_in_required|로그인 필요|unauthorized/i.test(pendingOp.errorMessage ?? '') && (
+                <button
+                  type="button"
+                  onClick={() => triggerGateLoginReload(pushToast)}
+                  className="rounded-lg bg-[var(--accent)] px-2.5 py-1 font-semibold text-white"
+                >
+                  다시 로그인
+                </button>
+              )}
           </div>
         )}
 

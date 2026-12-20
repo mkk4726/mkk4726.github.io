@@ -21,6 +21,11 @@ import {
   type PwaUpdateStage,
 } from '../lib/pwaUpdate';
 import { useVault } from '../hooks/useVault';
+import {
+  copyText,
+  isLoginRequiredPendingOp,
+  pendingQueueLabel,
+} from '../lib/pendingExport';
 
 export const GATED_HOME_SCREEN_HINT =
   '홈 화면 아이콘은 Chrome 메뉴(⋮) → "홈 화면에 추가"로 만들 수 있습니다. 바로가기로 열리므로 실행할 때 인터넷 연결과 Cursor 로그인이 필요합니다. 이미 받아 둔 노트는 기기(IndexedDB)에 그대로 남습니다.';
@@ -63,6 +68,9 @@ export const SyncSettingsTab: React.FC = () => {
     getCacheStats,
     pushToast,
     noteRevision,
+    exportPendingOps,
+    resetAppCachesPreservingQueue,
+    resetLocalVaultData,
   } = useVault();
 
   const [checkingServer, setCheckingServer] = useState(false);
@@ -90,7 +98,7 @@ export const SyncSettingsTab: React.FC = () => {
       if (state === 'configured') {
         pushToast('Cursor ID 연결 확인! Vault를 동기화합니다.', 'success');
         await syncNow(true);
-      } else if (state === 'unauthorized') {
+      } else if (state === 'unauthorized' || state === 'sign_in_required') {
         triggerGateLoginReload(pushToast);
       } else {
         pushToast(STATIC_HOST_UNAVAILABLE_MESSAGE, 'warning');
@@ -118,7 +126,12 @@ export const SyncSettingsTab: React.FC = () => {
                   : 'bg-amber-500/12 text-amber-700 dark:text-amber-300'
             }`}
           >
-            {authSource === 'server' ? (
+            {serverStatusState === 'sign_in_required' || serverStatusState === 'unauthorized' ? (
+              <>
+                <CloudOff className="h-3.5 w-3.5" />
+                로그인 필요
+              </>
+            ) : authSource === 'server' ? (
               <>
                 <CheckCircle2 className="h-3.5 w-3.5" />
                 자동 연결됨 ({config.owner}/{config.repo})
@@ -225,13 +238,12 @@ export const SyncSettingsTab: React.FC = () => {
               </a>
             </div>
           </div>
-        ) : serverStatusState === 'unauthorized' ? (
+        ) : serverStatusState === 'unauthorized' || serverStatusState === 'sign_in_required' ? (
           <div className="mt-3 space-y-2.5 rounded-xl bg-[var(--surface-subtle)] p-3 text-xs leading-relaxed text-[var(--muted)]">
             <p>
-              현재 <strong className="text-[var(--ink)]">샘플 모드</strong>로 보고 있습니다. 이
-              게시 주소에서는 <strong className="text-[var(--ink)]">Cursor ID 로그인</strong>이
-              필요합니다. 아래 버튼을 누르면 페이지를 새로고침하여 Cursor 로그인 화면으로 이동하며,
-              로그인 후 실제{' '}
+              Cursor ID 로그인이 만료되었거나 필요합니다. 미전송 노트는 기기에 남아 있습니다.
+              아래 <strong className="text-[var(--ink)]">다시 로그인</strong>을 누르면 로그인 화면으로
+              이동하고, 로그인 후 이 앱으로 돌아와 대기 큐를 다시 커밋합니다. 실제{' '}
               <code className="font-mono text-[var(--ink)]">
                 {config.owner}/{config.repo}
               </code>{' '}
@@ -245,7 +257,7 @@ export const SyncSettingsTab: React.FC = () => {
                 className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-3.5 py-2 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-40"
               >
                 <LogIn className="h-3.5 w-3.5" />
-                Cursor ID 로그인 (새로고침)
+                다시 로그인
               </button>
             </div>
           </div>
@@ -318,6 +330,20 @@ export const SyncSettingsTab: React.FC = () => {
             <RefreshCw className={`h-3.5 w-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
             인덱스 · 큐 동기화
           </button>
+          <button
+            type="button"
+            onClick={() => void resetAppCachesPreservingQueue()}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3.5 py-2 text-xs font-medium text-[var(--ink)] hover:border-[var(--accent)]"
+          >
+            앱 캐시·워커만 초기화 (대기 큐 보존)
+          </button>
+          <button
+            type="button"
+            onClick={() => void resetLocalVaultData()}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-red-500/30 bg-red-500/8 px-3.5 py-2 text-xs font-medium text-red-600 hover:bg-red-500/15 dark:text-red-400"
+          >
+            로컬 데이터 전체 초기화
+          </button>
         </div>
 
         {lastSyncAt && (
@@ -333,16 +359,36 @@ export const SyncSettingsTab: React.FC = () => {
           <h2 className="text-base font-bold text-[var(--ink)]">
             오프라인 대기 큐 ({pendingOps.length})
           </h2>
-          {pendingOps.length > 0 && isConnected && isOnline && (
-            <button
-              type="button"
-              disabled={isSyncing}
-              onClick={() => void syncNow(false)}
-              className="rounded-lg bg-[var(--accent-soft)] px-2.5 py-1 text-xs font-semibold text-[var(--accent)]"
-            >
-              모두 커밋
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {pendingOps.length > 0 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => void exportPendingOps('markdown')}
+                  className="rounded-lg border border-[var(--border)] px-2.5 py-1 text-xs font-semibold text-[var(--ink)]"
+                >
+                  Markdown 내보내기
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void exportPendingOps('json')}
+                  className="rounded-lg border border-[var(--border)] px-2.5 py-1 text-xs font-semibold text-[var(--ink)]"
+                >
+                  JSON 내보내기
+                </button>
+              </>
+            )}
+            {pendingOps.length > 0 && isConnected && isOnline && (
+              <button
+                type="button"
+                disabled={isSyncing}
+                onClick={() => void syncNow(false)}
+                className="rounded-lg bg-[var(--accent-soft)] px-2.5 py-1 text-xs font-semibold text-[var(--accent)]"
+              >
+                모두 커밋
+              </button>
+            )}
+          </div>
         </div>
 
         {pendingOps.length === 0 ? (
@@ -357,27 +403,49 @@ export const SyncSettingsTab: React.FC = () => {
                 className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-2.5 text-xs"
               >
                 <div className="min-w-0">
-                  <div className="truncate font-semibold text-[var(--ink)]">
-                    {op.path.split('/').pop()}
+                  <div className="truncate font-semibold text-[var(--ink)]" title={op.path}>
+                    {op.path}
                   </div>
-                  <div className="mt-0.5 truncate text-[11px] text-[var(--muted)]">
-                    {op.errorMessage || op.commitMessage}
+                  <div className="mt-0.5 text-[11px] text-[var(--muted)]">
+                    {pendingQueueLabel(op)}
                   </div>
                 </div>
-                {op.status === 'conflict' ? (
+                <div className="flex shrink-0 items-center gap-1">
                   <button
                     type="button"
-                    onClick={() => setActiveConflict(op)}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-amber-600 px-2.5 py-1.5 text-[11px] font-semibold text-white"
+                    onClick={() => {
+                      void copyText(op.content).then(
+                        () => pushToast(`${op.path.split('/').pop()} 본문을 복사했습니다.`, 'success'),
+                        () => pushToast('본문을 복사하지 못했습니다.', 'error'),
+                      );
+                    }}
+                    className="rounded-lg border border-[var(--border)] px-2 py-1 text-[11px] font-semibold text-[var(--ink)]"
                   >
-                    <AlertTriangle className="h-3.5 w-3.5" />
-                    충돌 해결
+                    복사
                   </button>
-                ) : (
-                  <span className="shrink-0 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 font-mono text-[10px] text-[var(--muted)]">
-                    {op.status}
-                  </span>
-                )}
+                  {op.status === 'conflict' ? (
+                    <button
+                      type="button"
+                      onClick={() => setActiveConflict(op)}
+                      className="inline-flex items-center gap-1 rounded-lg bg-amber-600 px-2.5 py-1.5 text-[11px] font-semibold text-white"
+                    >
+                      <AlertTriangle className="h-3.5 w-3.5" />
+                      충돌 해결
+                    </button>
+                  ) : isLoginRequiredPendingOp(op) ? (
+                    <button
+                      type="button"
+                      onClick={() => triggerGateLoginReload(pushToast)}
+                      className="rounded-lg bg-[var(--accent)] px-2.5 py-1.5 text-[11px] font-semibold text-white"
+                    >
+                      다시 로그인
+                    </button>
+                  ) : (
+                    <span className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[10px] text-[var(--muted)]">
+                      {pendingQueueLabel(op)}
+                    </span>
+                  )}
+                </div>
               </div>
             ))}
           </div>
