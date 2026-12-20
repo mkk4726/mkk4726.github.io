@@ -1827,14 +1827,16 @@ function updateMetronomeBars(activeBeat, activeSub = 0) {
 
 function openMetroSoundModal() {
   openModal(`
+    <div class="metro-sound-sticky">
     <div class="modal-header">
-      <h3>박자 소리</h3>
+      <h3>박자 소리 선택</h3>
       <button class="icon-btn" type="button" id="closeModalBtn" aria-label="닫기">✕</button>
     </div>
     <div class="metro-volume-row">
       <label for="metroVolumeSlider">소리 크기</label>
       <input id="metroVolumeSlider" class="metro-range" type="range" min="0" max="100" step="1" value="${state.metroVolume}" aria-label="메트로놈 소리 크기" />
       <strong id="metroVolumeVal">${state.metroVolume}%</strong>
+    </div>
     </div>
     <div class="metro-sound-section-label">기본</div>
     <div class="metro-radio-list" role="radiogroup" aria-label="박자 소리 목록">
