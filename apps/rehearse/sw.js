@@ -1,20 +1,32 @@
-const CACHE_NAME = 'rehearse-shell-v6';
+const CACHE_NAME = 'rehearse-shell-v7';
+const ASSET_VERSION = '7';
 const APP_SHELL = [
   './',
   './index.html',
-  './styles.css',
+  `./styles.css?v=${ASSET_VERSION}`,
   './manifest.webmanifest',
   './icon.svg',
-  './js/utils.js',
-  './js/db.js',
-  './js/sampleData.js',
-  './js/metronome.js',
-  './js/app.js'
+  `./js/utils.js?v=${ASSET_VERSION}`,
+  `./js/db.js?v=${ASSET_VERSION}`,
+  `./js/sampleData.js?v=${ASSET_VERSION}`,
+  `./js/metronome.js?v=${ASSET_VERSION}`,
+  `./js/app.js?v=${ASSET_VERSION}`
 ];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL)).then(() => self.skipWaiting())
+    caches.open(CACHE_NAME)
+      .then((cache) =>
+        Promise.all(
+          APP_SHELL.map((url) =>
+            fetch(url, { cache: 'reload' }).then((response) => {
+              if (!response.ok) throw new Error(`Failed to fetch ${url}: ${response.status}`);
+              return cache.put(url, response);
+            })
+          )
+        )
+      )
+      .then(() => self.skipWaiting())
   );
 });
 
@@ -39,10 +51,12 @@ self.addEventListener('fetch', (event) => {
 
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request)
+      fetch(request, { cache: 'no-cache' })
         .then((response) => {
-          const clone = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', clone));
+          if (response && response.ok) {
+            const clone = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', clone));
+          }
           return response;
         })
         .catch(() => caches.match('./index.html'))
@@ -51,7 +65,7 @@ self.addEventListener('fetch', (event) => {
   }
 
   event.respondWith(
-    fetch(request)
+    fetch(request, { cache: 'no-cache' })
       .then((response) => {
         if (response && response.status === 200 && response.type === 'basic') {
           const clone = response.clone();

@@ -15,15 +15,15 @@ import {
   buildExportJson,
   buildExportMarkdown,
   escapeHtml
-} from './utils.js';
+} from './utils.js?v=7';
 import {
   getAll,
   putOne,
   deleteOne,
   deleteSongCascade,
   seedIfNeeded
-} from './db.js';
-import { createSampleSeed } from './sampleData.js';
+} from './db.js?v=7';
+import { createSampleSeed } from './sampleData.js?v=7';
 import {
   MetronomeEngine,
   MIN_BPM,
@@ -43,7 +43,7 @@ import {
   formatTimerClock,
   normalizeAccents,
   migrateLegacySettings
-} from './metronome.js';
+} from './metronome.js?v=7';
 
 const PART_PRESETS = ['기타', '베이스', '드럼', '보컬', '건반'];
 const PLAYBACK_RATES = [0.5, 0.75, 1, 1.25];
@@ -2221,8 +2221,20 @@ window.addEventListener('pagehide', () => {
 
 async function registerServiceWorker() {
   if (!('serviceWorker' in navigator)) return;
+  const hadController = Boolean(navigator.serviceWorker.controller);
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    // First install also fires controllerchange via clients.claim(); only reload on updates.
+    if (!hadController || reloading) return;
+    reloading = true;
+    window.location.reload();
+  });
   try {
-    await navigator.serviceWorker.register('./sw.js', { scope: './' });
+    const registration = await navigator.serviceWorker.register('./sw.js', {
+      scope: './',
+      updateViaCache: 'none'
+    });
+    registration.update().catch(() => {});
   } catch {
     // SW registration may be unavailable in insecure contexts
   }

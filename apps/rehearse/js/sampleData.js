@@ -1,4 +1,4 @@
-import { DEFAULT_MEMBER_ID } from './utils.js';
+import { DEFAULT_MEMBER_ID } from './utils.js?v=7';
 
 export function createSampleSeed() {
   const now = Date.now();

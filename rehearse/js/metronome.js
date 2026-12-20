@@ -1,4 +1,4 @@
-import { clamp } from './utils.js';
+import { clamp } from './utils.js?v=7';
 
 export const MIN_BPM = 30;
 export const MAX_BPM = 240;
