@@ -78,7 +78,7 @@ export function nextBeatLevel(level) {
 
 export function normalizeVolume(volume) {
   const n = Number(volume);
-  return Number.isFinite(n) ? clamp(Math.round(n), 0, 100) : 80;
+  return Number.isFinite(n) ? clamp(Math.round(n), 0, 200) : 80;
 }
 
 export function normalizeAccents(beats, accents) {
@@ -233,7 +233,15 @@ export class MetronomeEngine {
       this.audioCtx = new Ctx();
       this.masterGain = this.audioCtx.createGain();
       this.masterGain.gain.value = this.volume / 100;
-      this.masterGain.connect(this.audioCtx.destination);
+      // Limiter: keeps 100-200% boost loud without hard clipping at the output.
+      this.limiter = this.audioCtx.createDynamicsCompressor();
+      this.limiter.threshold.value = -6;
+      this.limiter.knee.value = 0;
+      this.limiter.ratio.value = 20;
+      this.limiter.attack.value = 0.002;
+      this.limiter.release.value = 0.1;
+      this.masterGain.connect(this.limiter);
+      this.limiter.connect(this.audioCtx.destination);
       this.noiseBuffer = null;
     }
     if (this.audioCtx.state === 'suspended') {

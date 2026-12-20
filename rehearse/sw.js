@@ -1,4 +1,4 @@
-const CACHE_NAME = 'rehearse-shell-v4';
+const CACHE_NAME = 'rehearse-shell-v5';
 const APP_SHELL = [
   './',
   './index.html',

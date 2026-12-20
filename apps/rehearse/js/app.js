@@ -1834,7 +1834,7 @@ function openMetroSoundModal() {
     </div>
     <div class="metro-volume-row">
       <label for="metroVolumeSlider">소리 크기</label>
-      <input id="metroVolumeSlider" class="metro-range" type="range" min="0" max="100" step="1" value="${state.metroVolume}" aria-label="메트로놈 소리 크기" />
+      <input id="metroVolumeSlider" class="metro-range" type="range" min="0" max="200" step="1" value="${state.metroVolume}" aria-label="메트로놈 소리 크기" />
       <strong id="metroVolumeVal">${state.metroVolume}%</strong>
     </div>
     </div>
