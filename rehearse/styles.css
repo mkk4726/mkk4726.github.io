@@ -1204,3 +1204,20 @@ button {
   border: 1px dashed var(--border);
   border-radius: var(--radius);
 }
+
+/* Beat intensity + sound settings (reference UI) */
+.metro-bars-stage { height: 168px; }
+.metro-bar-level-label { font-size: 10px; font-weight: 700; color: var(--text-muted); line-height: 1; }
+.metro-bar-btn.level-3 .metro-bar-fill { background: rgba(108,178,255,.62); }
+.metro-bar-btn.level-2 .metro-bar-fill { background: rgba(108,178,255,.42); }
+.metro-bar-btn.level-1 .metro-bar-fill { background: rgba(108,178,255,.26); }
+.metro-bar-btn.level-0 .metro-bar-fill { background: rgba(148,163,184,.18); }
+.metro-bar-btn.level-0 .metro-bar-level-label { opacity: .55; }
+.metro-volume-row { display:flex; align-items:center; gap:12px; padding:12px 14px; margin-bottom:14px; border:1px solid var(--border); border-radius:var(--radius-sm); background:var(--surface-2); }
+.metro-volume-row label { font-size:14px; font-weight:700; white-space:nowrap; }
+.metro-volume-row strong { min-width:44px; text-align:right; font-variant-numeric:tabular-nums; }
+.metro-sound-section-label { font-size:12px; font-weight:800; color:var(--blue); margin:2px 2px 8px; text-align:left; }
+.metro-radio-item { justify-content:space-between; }
+.metro-radio-body { order:1; text-align:left; }
+.metro-radio-circle { order:2; margin-left:auto; }
+@media (max-width:380px){ .metro-bars-stage{height:148px;} }

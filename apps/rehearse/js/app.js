@@ -33,6 +33,9 @@ import {
   SUBDIVISIONS,
   SUBDIVISION_META,
   SOUND_TYPES,
+  BEAT_LEVEL_META,
+  nextBeatLevel,
+  normalizeVolume,
   TIMER_PRESETS,
   clampBpm,
   clampBeats,
@@ -96,6 +99,7 @@ const state = {
   metroSubdivision: initialMetro.subdivision,
   metroSound: initialMetro.sound,
   metroAccents: initialMetro.accents,
+  metroVolume: initialMetro.volume,
   metroTimerMinutes: initialMetro.timerMinutes,
   metroTimerRemainingSec: initialMetro.timerMinutes * 60,
   metroTimerId: null,
@@ -132,6 +136,7 @@ const metronome = new MetronomeEngine({
   beats: state.metroBeats,
   subdivision: state.metroSubdivision,
   sound: state.metroSound,
+  volume: state.metroVolume,
   accents: state.metroAccents,
   onBeat: (beatIndex, subIndex) => {
     state.metroActiveBeat = beatIndex;
@@ -1324,7 +1329,8 @@ function saveMetronomeSettings() {
         subdivision: state.metroSubdivision,
         sound: state.metroSound,
         timerMinutes: state.metroTimerMinutes,
-        accents: state.metroAccents
+        accents: state.metroAccents,
+        volume: state.metroVolume
       })
     );
   } catch {
@@ -1382,7 +1388,9 @@ function getPlayStopIconSvg(isRunning) {
 function buildBeatBarsHtml() {
   const bars = [];
   for (let i = 0; i < state.metroBeats; i++) {
-    const isAccented = Boolean(state.metroAccents[i]);
+    const beatLevel = state.metroAccents[i] ?? (i === 0 ? 3 : 2);
+    const levelMeta = BEAT_LEVEL_META[beatLevel] || BEAT_LEVEL_META[2];
+    const isAccented = beatLevel === 3;
     const isActive = state.metroRunning && state.metroActiveBeat === i;
     const subDotsHtml =
       state.metroSubdivision > 1
@@ -1397,14 +1405,16 @@ function buildBeatBarsHtml() {
     bars.push(`
       <button
         type="button"
-        class="metro-bar-btn ${isAccented ? 'accented' : ''} ${isActive ? 'active' : ''}"
+        class="metro-bar-btn level-${beatLevel} ${isAccented ? 'accented' : ''} ${isActive ? 'active' : ''}"
         data-beat-bar="${i}"
-        aria-label="${i + 1}번 박자 강박 ${isAccented ? '켜짐' : '꺼짐'}"
-        aria-pressed="${isAccented ? 'true' : 'false'}"
+        data-beat-level="${beatLevel}"
+        aria-label="${i + 1}번 박자 강도 ${levelMeta.label}, 눌러서 변경"
+        title="${i + 1}번 박자 · ${levelMeta.label}"
       >
         <span class="metro-bar-track">
-          <span class="metro-bar-fill"></span>
+          <span class="metro-bar-fill" style="height:${levelMeta.height}%"></span>
         </span>
+        <span class="metro-bar-level-label">${levelMeta.label}</span>
         ${subDotsHtml}
       </button>
     `);
@@ -1547,7 +1557,7 @@ function renderMetronomeView() {
 
   els.main.innerHTML = `
     <section class="card metro-card">
-      <div class="metro-bars-stage" id="metroBeatBars" role="group" aria-label="박자 시각화 (눌러서 강박 전환)">
+      <div class="metro-bars-stage" id="metroBeatBars" role="group" aria-label="박자 시각화 (바를 눌러 강도 강·중·약·무음 순환)">
         ${buildBeatBarsHtml()}
       </div>
 
@@ -1689,13 +1699,22 @@ function renderMetronomeView() {
       const idx = Number(barBtn.dataset.beatBar);
       if (Number.isInteger(idx) && idx >= 0 && idx < state.metroBeats) {
         const nextAccents = [...state.metroAccents];
-        nextAccents[idx] = !nextAccents[idx];
+        nextAccents[idx] = nextBeatLevel(nextAccents[idx]);
         state.metroAccents = normalizeAccents(state.metroBeats, nextAccents);
         metronome.setAccents(state.metroAccents);
         saveMetronomeSettings();
-        barBtn.classList.toggle('accented', state.metroAccents[idx]);
-        barBtn.setAttribute('aria-pressed', state.metroAccents[idx] ? 'true' : 'false');
-        barBtn.setAttribute('aria-label', `${idx + 1}번 박자 강박 ${state.metroAccents[idx] ? '켜짐' : '꺼짐'}`);
+        const level = state.metroAccents[idx];
+        const meta = BEAT_LEVEL_META[level];
+        barBtn.dataset.beatLevel = String(level);
+        barBtn.className = barBtn.className.replace(/level-\d/, `level-${level}`);
+        barBtn.classList.toggle('accented', level === 3);
+        barBtn.setAttribute('aria-label', `${idx + 1}번 박자 강도 ${meta.label}, 눌러서 변경`);
+        barBtn.title = `${idx + 1}번 박자 · ${meta.label}`;
+        const fill = barBtn.querySelector('.metro-bar-fill');
+        if (fill) fill.style.height = `${meta.height}%`;
+        const label = barBtn.querySelector('.metro-bar-level-label');
+        if (label) label.textContent = meta.label;
+        if (level > 0) metronome.previewSound(state.metroSound);
       }
       return;
     }
@@ -1809,9 +1828,15 @@ function updateMetronomeBars(activeBeat, activeSub = 0) {
 function openMetroSoundModal() {
   openModal(`
     <div class="modal-header">
-      <h3>박자 소리 선택</h3>
+      <h3>박자 소리</h3>
       <button class="icon-btn" type="button" id="closeModalBtn" aria-label="닫기">✕</button>
     </div>
+    <div class="metro-volume-row">
+      <label for="metroVolumeSlider">소리 크기</label>
+      <input id="metroVolumeSlider" class="metro-range" type="range" min="0" max="100" step="1" value="${state.metroVolume}" aria-label="메트로놈 소리 크기" />
+      <strong id="metroVolumeVal">${state.metroVolume}%</strong>
+    </div>
+    <div class="metro-sound-section-label">기본</div>
     <div class="metro-radio-list" role="radiogroup" aria-label="박자 소리 목록">
       ${SOUND_TYPES.map(
         (sound) => `
@@ -1834,6 +1859,16 @@ function openMetroSoundModal() {
   `);
 
   document.getElementById('closeModalBtn')?.addEventListener('click', closeModal);
+  document.getElementById('metroVolumeSlider')?.addEventListener('input', (e) => {
+    state.metroVolume = normalizeVolume(e.target.value);
+    metronome.setVolume(state.metroVolume);
+    saveMetronomeSettings();
+    const val = document.getElementById('metroVolumeVal');
+    if (val) val.textContent = `${state.metroVolume}%`;
+  });
+  document.getElementById('metroVolumeSlider')?.addEventListener('change', () => {
+    metronome.previewSound(state.metroSound);
+  });
   const radios = els.modalCard.querySelectorAll('input[name="metroSoundOption"]');
   radios.forEach((input) => {
     input.addEventListener('change', (e) => {
