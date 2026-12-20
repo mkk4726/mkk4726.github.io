@@ -420,7 +420,7 @@ function renderHomeView() {
                 ${pdfCount ? `<span class="badge badge-blue">악보 ${pdfCount}</span>` : ''}
                 <span class="badge">연습 ${formatDuration(totalSongSec)}</span>
               </div>
-              <button class="btn btn-primary btn-block" type="button" data-action="open-song" data-song-id="${escapeHtml(song.id)}">
+              <button class="btn btn-blue btn-block" type="button" data-action="open-song" data-song-id="${escapeHtml(song.id)}">
                 연습 화면 열기
               </button>
             </div>`;
@@ -580,9 +580,9 @@ function renderPracticeView() {
         </div>
 
         <div class="transport-row">
-          <button class="btn" type="button" id="rewBtn" ${videoUrl ? '' : 'disabled'}>-5초</button>
-          <button class="btn btn-primary" type="button" id="playPauseBtn" ${videoUrl ? '' : 'disabled'}>재생</button>
-          <button class="btn" type="button" id="fwdBtn" ${videoUrl ? '' : 'disabled'}>+5초</button>
+          <button class="btn transport-skip-btn" type="button" id="rewBtn" ${videoUrl ? '' : 'disabled'}>-5초</button>
+          <button class="btn btn-primary transport-play-btn" type="button" id="playPauseBtn" ${videoUrl ? '' : 'disabled'}>재생</button>
+          <button class="btn transport-skip-btn" type="button" id="fwdBtn" ${videoUrl ? '' : 'disabled'}>+5초</button>
         </div>
 
         <button class="check-btn" type="button" id="checkBtn">

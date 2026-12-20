@@ -6,9 +6,11 @@
   --border: #2c3648;
   --text: #eef2f8;
   --text-muted: #98a3b8;
-  --accent: #ff6b4a;
-  --accent-2: #ff9f43;
-  --accent-soft: rgba(255, 107, 74, 0.16);
+  --accent: #4f9cff;
+  --accent-2: #3d8bff;
+  --accent-soft: rgba(79, 156, 255, 0.16);
+  --accent-text: #8cc5ff;
+  --accent-grad: linear-gradient(145deg, #64adff 0%, #3d8bff 100%);
   --blue: #4f9cff;
   --blue-soft: rgba(79, 156, 255, 0.16);
   --todo: #f87171;
@@ -148,7 +150,7 @@ button {
 }
 
 .nav-btn.active {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .nav-icon {
@@ -161,7 +163,7 @@ button {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 14px;
+  padding: 16px;
   margin-bottom: 14px;
 }
 
@@ -175,9 +177,10 @@ button {
 
 .section-header h2 {
   margin: 0;
-  font-size: 15px;
-  font-weight: 700;
-  color: var(--text);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--blue);
 }
 
 .muted {
@@ -196,7 +199,7 @@ button {
   gap: 6px;
   min-height: 40px;
   padding: 0 14px;
-  border-radius: var(--radius-sm);
+  border-radius: 12px;
   font-weight: 600;
   font-size: 14px;
   background: var(--surface-2);
@@ -210,14 +213,15 @@ button {
 }
 
 .btn-primary {
-  background: linear-gradient(135deg, var(--accent), var(--accent-2));
-  color: #111318;
+  background: var(--accent-grad);
+  color: #081221;
   border-color: transparent;
+  box-shadow: 0 6px 18px rgba(79, 156, 255, 0.28);
 }
 
 .btn-blue {
   background: var(--blue-soft);
-  color: var(--blue);
+  color: var(--accent-text);
   border-color: rgba(79, 156, 255, 0.35);
 }
 
@@ -265,10 +269,10 @@ button {
 }
 
 .stat-box {
-  background: var(--surface-2);
+  background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 10px;
+  border-radius: var(--radius);
+  padding: 12px;
 }
 
 .stat-label {
@@ -277,13 +281,16 @@ button {
 }
 
 .stat-value {
-  font-size: 16px;
+  font-size: 24px;
   font-weight: 800;
-  margin-top: 2px;
+  line-height: 1.15;
+  margin-top: 4px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
 }
 
 .stat-value.accent {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 /* Chips & Badges */
@@ -346,7 +353,7 @@ button {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 12px;
+  padding: 14px;
   margin-bottom: 10px;
 }
 
@@ -386,11 +393,11 @@ button {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 14px;
+  padding: 16px;
   margin-bottom: 10px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
 
 .song-card-top {
@@ -441,7 +448,8 @@ button {
 .timer-live {
   font-variant-numeric: tabular-nums;
   font-weight: 800;
-  color: var(--accent);
+  font-size: 20px;
+  color: var(--accent-text);
 }
 
 .video-card {
@@ -500,7 +508,7 @@ button {
   position: absolute;
   top: 0;
   bottom: 0;
-  background: rgba(255, 107, 74, 0.45);
+  background: rgba(79, 156, 255, 0.30);
   border-radius: 999px;
 }
 
@@ -510,7 +518,8 @@ button {
   width: 4px;
   height: 12px;
   border-radius: 2px;
-  background: var(--accent-2);
+  background: #e8f4ff;
+  box-shadow: 0 0 0 1px rgba(79, 156, 255, 0.65);
   transform: translateX(-50%);
 }
 
@@ -532,16 +541,41 @@ button {
 
 .transport-row {
   display: grid;
-  grid-template-columns: 1fr 1.5fr 1fr;
-  gap: 8px;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 12px;
+}
+
+.transport-row .btn {
+  justify-self: center;
+}
+
+.transport-skip-btn {
+  width: 52px;
+  height: 52px;
+  min-height: 52px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.transport-play-btn {
+  width: 64px;
+  height: 64px;
+  min-height: 64px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 13px;
+  font-weight: 800;
 }
 
 .check-btn {
   width: 100%;
   min-height: 54px;
   border-radius: var(--radius);
-  background: linear-gradient(135deg, var(--accent), var(--accent-2));
-  color: #111318;
+  background: var(--accent-grad);
+  color: #081221;
   font-size: 17px;
   font-weight: 800;
   letter-spacing: 0.01em;
@@ -549,7 +583,7 @@ button {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  box-shadow: 0 6px 20px rgba(255, 107, 74, 0.25);
+  box-shadow: 0 8px 24px rgba(79, 156, 255, 0.36);
 }
 
 .check-btn:active {
@@ -587,10 +621,14 @@ button {
   gap: 6px;
 }
 
+.toggle-btn {
+  border-radius: 999px;
+}
+
 .toggle-btn.active {
-  background: var(--accent-soft);
-  color: var(--accent);
-  border-color: var(--accent);
+  background: var(--blue-soft);
+  color: var(--accent-text);
+  border-color: rgba(79, 156, 255, 0.55);
 }
 
 /* Sub-tabs */
@@ -607,15 +645,15 @@ button {
 
 .subtab-btn {
   min-height: 36px;
-  border-radius: 9px;
+  border-radius: 999px;
   font-size: 13px;
   font-weight: 700;
   color: var(--text-muted);
 }
 
 .subtab-btn.active {
-  background: var(--surface-2);
-  color: var(--text);
+  background: var(--blue-soft);
+  color: var(--accent-text);
 }
 
 /* List items (Sections, Markers, Sheets) */
@@ -623,7 +661,7 @@ button {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 12px;
+  padding: 14px;
   margin-bottom: 8px;
   display: flex;
   flex-direction: column;
@@ -631,7 +669,7 @@ button {
 }
 
 .item-card.highlight {
-  border-color: var(--accent);
+  border-color: rgba(79, 156, 255, 0.65);
   box-shadow: 0 0 0 1px var(--accent-soft);
 }
 
@@ -1186,7 +1224,7 @@ button {
   z-index: 60;
   background: #232b3a;
   color: var(--text);
-  border: 1px solid var(--accent);
+  border: 1px solid rgba(79, 156, 255, 0.65);
   border-radius: 999px;
   padding: 9px 16px;
   font-size: 13px;
@@ -1224,3 +1262,11 @@ button {
 .metro-radio-body { order:1; text-align:left; }
 .metro-radio-circle { order:2; margin-left:auto; }
 @media (max-width:380px){ .metro-bars-stage{height:148px;} }
+
+/* Unified focus (metronome blue) */
+.field input:focus, .field textarea:focus, .field select:focus,
+.quick-memo-bar input:focus {
+  outline: 2px solid rgba(79, 156, 255, 0.55);
+  outline-offset: 1px;
+  border-color: rgba(79, 156, 255, 0.65);
+}
