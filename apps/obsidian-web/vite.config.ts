@@ -1,4 +1,6 @@
 import { execSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
@@ -20,6 +22,34 @@ function resolveGitCommitHash(): string {
   } catch {
     return '';
   }
+}
+
+const PDFJS_ASSET_DIRS = ['standard_fonts', 'cmaps', 'wasm'] as const;
+
+function pdfjsAssetsPlugin(): Plugin {
+  const srcRoot = path.resolve('node_modules/pdfjs-dist');
+  const copyAll = (outDir: string) => {
+    for (const dir of PDFJS_ASSET_DIRS) {
+      fs.cpSync(path.join(srcRoot, dir), path.join(outDir, 'pdfjs', dir), { recursive: true });
+    }
+  };
+  return {
+    name: 'pdfjs-local-assets',
+    configureServer(server) {
+      server.middlewares.use('/pdfjs', (req, res, next) => {
+        const rel = decodeURIComponent((req.url ?? '').split('?')[0] ?? '').replace(/^\/+/, '');
+        const file = path.resolve(srcRoot, rel);
+        if (!file.startsWith(srcRoot + path.sep) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+          next();
+          return;
+        }
+        fs.createReadStream(file).pipe(res);
+      });
+    },
+    writeBundle(options) {
+      copyAll(options.dir ?? path.resolve('dist'));
+    },
+  };
 }
 
 function localApiDevPlugin(): Plugin {
@@ -101,6 +131,7 @@ export default defineConfig(() => {
     },
     plugins: [
       localApiDevPlugin(),
+      pdfjsAssetsPlugin(),
       react(),
       tailwindcss(),
       VitePWA({
@@ -183,7 +214,7 @@ export default defineConfig(() => {
           },
         },
         workbox: {
-          globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+          globPatterns: ['**/*.{js,mjs,css,html,svg,png,woff2,ttf,pfb,wasm,bcmap}'],
           navigateFallbackDenylist,
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           cleanupOutdatedCaches: true,

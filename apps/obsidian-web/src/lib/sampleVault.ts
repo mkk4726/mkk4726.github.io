@@ -380,5 +380,96 @@ tags: ["영국여행", "예약"]
     },
   };
 
+
+  const samplePdfPath = 'Development/여행/영국여행/예약/샘플 E-Ticket.pdf';
+  const samplePdf = `%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 7 0 R >> >> >>
+endobj
+4 0 obj
+<< /Length 187 >>
+stream
+BT
+/F1 18 Tf
+50 740 Td
+(Sample E-Ticket) Tj
+0 -28 Td
+(Page 1 of 2) Tj
+0 -28 Td
+(QR / barcode check) Tj
+ET
+40 80 8 80 re f
+56 80 4 80 re f
+68 80 12 80 re f
+88 80 4 80 re f
+100 80 8 80 re f
+endstream
+endobj
+5 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 6 0 R /Resources << /Font << /F1 7 0 R >> >> >>
+endobj
+6 0 obj
+<< /Length 186 >>
+stream
+BT
+/F1 18 Tf
+50 740 Td
+(Sample E-Ticket) Tj
+0 -28 Td
+(Page 2 of 2) Tj
+0 -28 Td
+(Scroll to confirm) Tj
+ET
+40 80 8 80 re f
+56 80 4 80 re f
+68 80 12 80 re f
+88 80 4 80 re f
+100 80 8 80 re f
+endstream
+endobj
+7 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+xref
+0 8
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000121 00000 n 
+0000000247 00000 n 
+0000000485 00000 n 
+0000000611 00000 n 
+0000000848 00000 n 
+trailer
+<< /Size 8 /Root 1 0 R >>
+startxref
+918
+%%EOF
+`;
+  const pdfBlob = new Blob([samplePdf], { type: 'application/pdf' });
+  tree.push({
+    path: samplePdfPath,
+    repoPath: `posts/${samplePdfPath}`,
+    sha: 'sample-eticket-pdf',
+    size: pdfBlob.size,
+    folder: 'Development/여행/영국여행/예약',
+    basename: '샘플 E-Ticket',
+    ext: 'pdf',
+  });
+  assets[samplePdfPath] = {
+    path: samplePdfPath,
+    blob: pdfBlob,
+    mimeType: 'application/pdf',
+    remoteSha: 'sample-eticket-pdf',
+    size: pdfBlob.size,
+    syncedAt: now,
+  };
+
   return { tree, notes, assets };
 }

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Check,
   Code2,
@@ -26,6 +26,8 @@ import {
   parseDelimitedText,
   type ViewerKind,
 } from '../lib/fileViewer';
+import { PdfCanvasViewer } from './PdfCanvasViewer';
+import { PDF_RENDER_ERROR } from '../lib/pdfRender';
 
 /**
  * Only allow opening blob: URLs in a new tab / iframe for non-scripting formats.
@@ -46,6 +48,7 @@ export const VoucherModal: React.FC = () => {
   const { activeVoucher, closeVoucher, getAsset, cachedAssetPaths, isOnline, pushToast } =
     useVault();
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
+  const [pdfBlob, setPdfBlob] = useState<Blob | null>(null);
   const [textContent, setTextContent] = useState<string | null>(null);
   const [mimeType, setMimeType] = useState<string>('');
   const [loading, setLoading] = useState(false);
@@ -61,6 +64,7 @@ export const VoucherModal: React.FC = () => {
   useEffect(() => {
     if (!activeVoucher) {
       setObjectUrl(null);
+      setPdfBlob(null);
       setTextContent(null);
       setMimeType('');
       setError(null);
@@ -76,6 +80,7 @@ export const VoucherModal: React.FC = () => {
     setError(null);
     setTextContent(null);
     setObjectUrl(null);
+    setPdfBlob(null);
     setViewMode('preview');
     setImageZoomed(false);
     setCopied(false);
@@ -104,6 +109,7 @@ export const VoucherModal: React.FC = () => {
 
         url = URL.createObjectURL(asset.blob);
         setObjectUrl(url);
+        if (fileKind === 'pdf') setPdfBlob(asset.blob);
       })
       .catch((err) => {
         if (!active) return;
@@ -138,6 +144,10 @@ export const VoucherModal: React.FC = () => {
       return textContent;
     }
   }, [kind, textContent]);
+
+  const handlePdfRenderError = useCallback((message: string) => {
+    setError(message || PDF_RENDER_ERROR);
+  }, []);
 
   if (!activeVoucher) return null;
 
@@ -307,6 +317,11 @@ export const VoucherModal: React.FC = () => {
             <div className="max-w-sm rounded-xl border border-white/15 bg-[#1b2230] p-5 text-center text-sm text-slate-200">
               <WifiOff className="mx-auto mb-2 h-6 w-6 text-amber-400" />
               <p>{error}</p>
+              {kind === 'pdf' && (
+                <p className="mt-2 text-xs text-slate-400">
+                  모바일에서 PDF가 바로 보이지 않으면 상단 &apos;새 탭&apos; 또는 저장 버튼으로 여세요.
+                </p>
+              )}
             </div>
           </div>
         ) : kind === 'html' && textContent !== null ? (
@@ -398,17 +413,12 @@ export const VoucherModal: React.FC = () => {
               {kind === 'json' ? formattedJson : textContent}
             </pre>
           </div>
-        ) : kind === 'pdf' && objectUrl ? (
-          <div className="flex h-full w-full flex-1 flex-col gap-2 p-2.5">
-            <iframe
-              src={objectUrl}
-              title={filename}
-              className="h-full w-full flex-1 rounded-xl border border-white/15 bg-white"
-            />
-            <p className="text-center text-[11px] text-slate-400">
-              모바일에서 PDF가 바로 보이지 않으면 상단 &apos;새 탭&apos; 또는 저장 버튼으로 여세요.
-            </p>
-          </div>
+        ) : kind === 'pdf' && pdfBlob ? (
+          <PdfCanvasViewer
+            blob={pdfBlob}
+            filename={filename}
+            onRenderError={handlePdfRenderError}
+          />
         ) : kind === 'image' && objectUrl ? (
           <div
             className={`flex flex-1 overflow-auto p-3 ${

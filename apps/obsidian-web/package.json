@@ -21,6 +21,7 @@
     "dexie": "^4.0.11",
     "lucide-react": "^0.487.0",
     "mermaid": "^13.0.0",
+    "pdfjs-dist": "^6.5.438",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "remark-gfm": "^4.0.1",
