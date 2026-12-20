@@ -77,7 +77,7 @@ const INITIAL_PWA_STATE: PwaState = {
 let pwaState: PwaState = { ...INITIAL_PWA_STATE };
 
 export const REDIRECT_BLOCKED_MESSAGE =
-  '이 주소는 로그인 게이트 뒤에 있어 sw.js 요청이 로그인 페이지로 리다이렉트됩니다. 브라우저는 리다이렉트된 서비스 워커를 등록하지 않으므로 오프라인 실행·자동 업데이트를 쓸 수 없습니다. 앱은 온라인에서 정상 동작하며, 새로고침하면 최신 버전이 적용됩니다.';
+  '비공개 앱 로그인 게이트가 sw.js 요청을 로그인 페이지로 리다이렉트합니다. 브라우저는 리다이렉트된 서비스 워커 스크립트를 등록하지 않으므로 오프라인 실행과 자동 업데이트를 쓸 수 없습니다. 인터넷은 연결되어 있고 앱은 온라인에서 동작합니다. 새로고침하면 최신 버전이 적용됩니다.';
 
 export function describeRegistrationError(error: unknown): string {
   if (error instanceof Error) {
@@ -106,15 +106,32 @@ function recordRegistrationError(error: unknown): string {
   return message;
 }
 
+const GATE_HTML_MARKERS =
+  /apps-gate|__cursor\/sign-in|__cursor\/state|An app made with Grok Build/i;
+
 /**
- * A gate redirect (opaqueredirect with redirect: 'manual') or a 200 HTML sign-in page instead of
+ * A gate redirect (opaqueredirect with redirect: 'manual') or a sign-in HTML page instead of
  * the worker script means sw.js is not reachable as a script.
+ * Vite's dev server also answers /sw.js with the app HTML shell; that page is not a login gate.
  */
-function isGatedSwResponse(resp: Response): boolean {
+export async function isGatedSwResponse(resp: Response): Promise<boolean> {
   if (resp.type === 'opaqueredirect' || (resp.status >= 300 && resp.status < 400)) return true;
   if (resp.redirected) return true;
   const contentType = resp.headers.get('content-type') ?? '';
-  return resp.ok && /text\/html/i.test(contentType);
+  if (!resp.ok || !/text\/html/i.test(contentType)) return false;
+  try {
+    const text = await resp.clone().text();
+    return GATE_HTML_MARKERS.test(text);
+  } catch {
+    return false;
+  }
+}
+
+function defaultSwScriptUrl(explicit?: string, baseUrl?: string): string {
+  if (explicit) return explicit;
+  const base = baseUrl ?? (typeof import.meta !== 'undefined' ? import.meta.env.BASE_URL : '/') ?? '/';
+  const scope = base.endsWith('/') ? base : `${base}/`;
+  return `${scope}sw.js`;
 }
 
 /** Internal: reset module state between unit tests. */
@@ -208,7 +225,7 @@ async function checkBackgroundSwUpdate(
 
   try {
     const resp = await fetchSwScriptBypassCache(swUrl);
-    if (resp.status === 200 && !isGatedSwResponse(resp)) {
+    if (resp.status === 200 && !(await isGatedSwResponse(resp))) {
       await registration.update();
     }
   } catch {
@@ -220,15 +237,7 @@ async function checkBackgroundSwUpdate(
  * Registers the PWA Service Worker with autoUpdate support, ensures updateViaCache: 'none'
  * so GitHub Pages max-age=600 doesn't serve stale sw.js, and runs visibility + periodic update checks.
  */
-export function initPwaUpdater(): void {
-  if (initialized) return;
-  initialized = true;
-
-  setPwaState({ registering: true, registrationError: null });
-  initialRegistrationPromise = new Promise<ServiceWorkerRegistration | undefined>((resolve) => {
-    settleInitialRegistration = resolve;
-  });
-
+function registerServiceWorker(): void {
   try {
     registerSW({
       immediate: true,
@@ -286,6 +295,44 @@ export function initPwaUpdater(): void {
   }
 }
 
+async function probeThenRegister(fetchFn: typeof fetch = fetch): Promise<void> {
+  // Browsers refuse to register a service worker whose script response is a redirect.
+  // The private Cursor Apps gate answers browser fetches of /sw.js with 302 to
+  // cursor.com/api/apps-gate/authorize, so probing first avoids a doomed register()
+  // and keeps that failure from being reported as "offline".
+  if (typeof fetchFn === 'function') {
+    try {
+      const resp = await fetchSwScriptBypassCache(defaultSwScriptUrl(), fetchFn);
+      if (await isGatedSwResponse(resp)) {
+        setPwaState({
+          registering: false,
+          registrationError: null,
+          blockedByRedirect: true,
+        });
+        settleInitialRegistration?.(undefined);
+        settleInitialRegistration = null;
+        return;
+      }
+    } catch {
+      // Offline or a transient fetch error: still try register() so an already
+      // installed worker can control the page.
+    }
+  }
+  registerServiceWorker();
+}
+
+export function initPwaUpdater(): Promise<void> {
+  if (initialized) return initialRegistrationPromise?.then(() => undefined) ?? Promise.resolve();
+  initialized = true;
+
+  setPwaState({ registering: true, registrationError: null, blockedByRedirect: false });
+  initialRegistrationPromise = new Promise<ServiceWorkerRegistration | undefined>((resolve) => {
+    settleInitialRegistration = resolve;
+  });
+
+  return probeThenRegister();
+}
+
 function resolveSwScriptUrl(
   registration: ServiceWorkerRegistration,
   explicitUrl?: string,
@@ -320,12 +367,19 @@ export async function checkForPwaUpdate(
   }
 
   const isOnline = _deps?.isOnline ?? (() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
-  if (!isOnline()) {
-    return { status: 'offline' };
-  }
-
   const fetchFn = _deps?.fetch ?? fetch;
   const reloadFn = _deps?.reload ?? (() => window.location.reload());
+  const probeUrl = defaultSwScriptUrl(_deps?.swUrl, _deps?.baseUrl);
+
+  // navigator.onLine is unreliable in installed Android PWAs. Confirm with a real
+  // request before telling the user the phone is offline.
+  if (!isOnline()) {
+    try {
+      await fetchSwScriptBypassCache(probeUrl, fetchFn);
+    } catch {
+      return { status: 'offline' };
+    }
+  }
 
   onProgress?.('checking');
 
@@ -363,6 +417,21 @@ export async function checkForPwaUpdate(
     const baseUrl = _deps?.baseUrl ?? import.meta.env.BASE_URL ?? '/';
     const scope = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
     const retrySwUrl = _deps?.swUrl ?? `${scope}sw.js`;
+    try {
+      const probe = await fetchSwScriptBypassCache(retrySwUrl, fetchFn);
+      if (await isGatedSwResponse(probe)) {
+        setPwaState({ registering: false, blockedByRedirect: true });
+        return { status: 'blocked-by-redirect', message: REDIRECT_BLOCKED_MESSAGE };
+      }
+    } catch (err) {
+      if (!isOnline()) {
+        return { status: 'offline' };
+      }
+      return {
+        status: 'error',
+        message: `업데이트 서버(sw.js)에 연결하지 못했습니다: ${describeRegistrationError(err)}`,
+      };
+    }
     try {
       registration = await swContainer.register(retrySwUrl, {
         scope,
@@ -419,7 +488,7 @@ export async function checkForPwaUpdate(
     if (swUrl) {
       try {
         const resp = await fetchSwScriptBypassCache(swUrl, fetchFn);
-        if (isGatedSwResponse(resp)) {
+        if (await isGatedSwResponse(resp)) {
           cleanup();
           setPwaState({ blockedByRedirect: true });
           return { status: 'blocked-by-redirect', message: REDIRECT_BLOCKED_MESSAGE };

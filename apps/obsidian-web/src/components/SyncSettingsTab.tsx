@@ -473,7 +473,9 @@ export const SyncSettingsTab: React.FC = () => {
           <div>
             <h2 className="text-base font-bold text-[var(--ink)]">설치된 앱 업데이트 (PWA)</h2>
             <p className="mt-0.5 text-xs text-[var(--muted)]">
-              앱을 지우지 않아도 자동으로 새 버전을 받아옵니다. 바로 적용하려면 아래 버튼을 누르세요. (오프라인 저장 노트는 유지됩니다)
+              {pwaState.blockedByRedirect
+                ? '이 주소에서는 서비스 워커를 등록할 수 없어 자동 업데이트가 되지 않습니다. 아래 버튼으로 새로고침하면 최신 버전이 적용됩니다. (오프라인 저장 노트는 유지됩니다)'
+                : '앱을 지우지 않아도 자동으로 새 버전을 받아옵니다. 바로 적용하려면 아래 버튼을 누르세요. (오프라인 저장 노트는 유지됩니다)'}
             </p>
           </div>
           {pwaState.blockedByRedirect ? (
