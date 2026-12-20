@@ -13,6 +13,12 @@ export interface PwaState {
   registering: boolean;
   /** Last service worker registration failure, shown in settings instead of a generic message. */
   registrationError: string | null;
+  /**
+   * The host answered the sw.js request with a redirect (e.g. a login gate such as Cursor Apps).
+   * Browsers refuse redirected service worker scripts, so offline install/auto-update is unavailable
+   * but the app itself still works online.
+   */
+  blockedByRedirect: boolean;
 }
 
 export type PwaUpdateStage = 'checking' | 'downloading' | 'activating';
@@ -22,6 +28,7 @@ export type PwaUpdateResult =
   | { status: 'up-to-date' }
   | { status: 'offline' }
   | { status: 'unsupported' }
+  | { status: 'blocked-by-redirect'; message: string }
   | { status: 'error'; message: string };
 
 export interface CheckForPwaUpdateOptions {
@@ -59,12 +66,18 @@ let initialRegistrationPromise: Promise<ServiceWorkerRegistration | undefined> |
 let settleInitialRegistration: ((registration: ServiceWorkerRegistration | undefined) => void) | null =
   null;
 
-let pwaState: PwaState = {
+const INITIAL_PWA_STATE: PwaState = {
   offlineReady: false,
   needRefresh: false,
   registering: false,
   registrationError: null,
+  blockedByRedirect: false,
 };
+
+let pwaState: PwaState = { ...INITIAL_PWA_STATE };
+
+export const REDIRECT_BLOCKED_MESSAGE =
+  '이 주소는 로그인 게이트 뒤에 있어 sw.js 요청이 로그인 페이지로 리다이렉트됩니다. 브라우저는 리다이렉트된 서비스 워커를 등록하지 않으므로 오프라인 실행·자동 업데이트를 쓸 수 없습니다. 앱은 온라인에서 정상 동작하며, 새로고침하면 최신 버전이 적용됩니다.';
 
 export function describeRegistrationError(error: unknown): string {
   if (error instanceof Error) {
@@ -75,10 +88,33 @@ export function describeRegistrationError(error: unknown): string {
   return String(error);
 }
 
+/**
+ * Chrome: "The script resource is behind a redirect, which is disallowed."
+ * Firefox/Safari word it differently but all mention a redirect.
+ */
+export function isRedirectRegistrationError(error: unknown): boolean {
+  return /redirect/i.test(describeRegistrationError(error));
+}
+
 function recordRegistrationError(error: unknown): string {
   const message = describeRegistrationError(error);
-  setPwaState({ registering: false, registrationError: message });
+  setPwaState({
+    registering: false,
+    registrationError: message,
+    blockedByRedirect: isRedirectRegistrationError(error),
+  });
   return message;
+}
+
+/**
+ * A gate redirect (opaqueredirect with redirect: 'manual') or a 200 HTML sign-in page instead of
+ * the worker script means sw.js is not reachable as a script.
+ */
+function isGatedSwResponse(resp: Response): boolean {
+  if (resp.type === 'opaqueredirect' || (resp.status >= 300 && resp.status < 400)) return true;
+  if (resp.redirected) return true;
+  const contentType = resp.headers.get('content-type') ?? '';
+  return resp.ok && /text\/html/i.test(contentType);
 }
 
 /** Internal: reset module state between unit tests. */
@@ -89,12 +125,7 @@ export function __resetPwaUpdaterForTests(): void {
   initialized = false;
   initialRegistrationPromise = null;
   settleInitialRegistration = null;
-  pwaState = {
-    offlineReady: false,
-    needRefresh: false,
-    registering: false,
-    registrationError: null,
-  };
+  pwaState = { ...INITIAL_PWA_STATE };
 }
 
 const stateListeners = new Set<(state: PwaState) => void>();
@@ -156,8 +187,12 @@ async function fetchSwScriptBypassCache(
 ): Promise<Response> {
   // Using cache: 'reload' forces a network fetch AND refreshes the HTTP cache
   // (important for GitHub Pages' Cache-Control: max-age=600 on sw.js).
+  // redirect: 'manual' keeps a login-gate redirect (cross-origin) from surfacing as a CORS
+  // TypeError, which would otherwise be misreported as "offline".
   return fetchFn(swUrl, {
     cache: 'reload',
+    credentials: 'include',
+    redirect: 'manual',
     headers: {
       'cache-control': 'no-cache',
     },
@@ -173,7 +208,7 @@ async function checkBackgroundSwUpdate(
 
   try {
     const resp = await fetchSwScriptBypassCache(swUrl);
-    if (resp.status === 200) {
+    if (resp.status === 200 && !isGatedSwResponse(resp)) {
       await registration.update();
     }
   } catch {
@@ -218,7 +253,7 @@ export function initPwaUpdater(): void {
         }
         registeredSwUrl = swUrl;
         registeredSwRegistration = registration;
-        setPwaState({ registering: false, registrationError: null });
+        setPwaState({ registering: false, registrationError: null, blockedByRedirect: false });
         settleInitialRegistration?.(registration);
         settleInitialRegistration = null;
 
@@ -335,9 +370,12 @@ export async function checkForPwaUpdate(
       });
       registeredSwUrl = retrySwUrl;
       registeredSwRegistration = registration;
-      setPwaState({ registering: false, registrationError: null });
+      setPwaState({ registering: false, registrationError: null, blockedByRedirect: false });
     } catch (err) {
       const message = recordRegistrationError(err);
+      if (isRedirectRegistrationError(err)) {
+        return { status: 'blocked-by-redirect', message: REDIRECT_BLOCKED_MESSAGE };
+      }
       return {
         status: 'error',
         message: `서비스 워커 등록 실패: ${message} (${retrySwUrl})`,
@@ -381,6 +419,11 @@ export async function checkForPwaUpdate(
     if (swUrl) {
       try {
         const resp = await fetchSwScriptBypassCache(swUrl, fetchFn);
+        if (isGatedSwResponse(resp)) {
+          cleanup();
+          setPwaState({ blockedByRedirect: true });
+          return { status: 'blocked-by-redirect', message: REDIRECT_BLOCKED_MESSAGE };
+        }
         if (!resp.ok) {
           cleanup();
           return {
@@ -388,9 +431,15 @@ export async function checkForPwaUpdate(
             message: `업데이트 확인 응답 오류 (HTTP ${resp.status})`,
           };
         }
-      } catch {
+      } catch (err) {
         cleanup();
-        return { status: 'offline' };
+        if (!isOnline()) {
+          return { status: 'offline' };
+        }
+        return {
+          status: 'error',
+          message: `업데이트 서버(sw.js)에 연결하지 못했습니다: ${describeRegistrationError(err)}`,
+        };
       }
 
       await ensureNoCacheRegistration(swUrl, registration, swContainer);
@@ -402,6 +451,10 @@ export async function checkForPwaUpdate(
       cleanup();
       if (!isOnline()) {
         return { status: 'offline' };
+      }
+      if (isRedirectRegistrationError(err)) {
+        setPwaState({ blockedByRedirect: true });
+        return { status: 'blocked-by-redirect', message: REDIRECT_BLOCKED_MESSAGE };
       }
       return {
         status: 'error',

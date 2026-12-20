@@ -7,6 +7,8 @@ import {
   getAppVersionInfo,
   getPwaState,
   initPwaUpdater,
+  isRedirectRegistrationError,
+  REDIRECT_BLOCKED_MESSAGE,
   type PwaUpdateStage,
 } from '../pwaUpdate';
 
@@ -253,6 +255,82 @@ describe('checkForPwaUpdate', () => {
     expect(result.status).toBe('error');
     expect(reload).not.toHaveBeenCalled();
   });
+
+  it('reports a login-gate redirect on sw.js as blocked, not offline', async () => {
+    const reg = new MockRegistration();
+    const sw = new MockSwContainer(reg);
+    const fetchMock = vi.fn(async () => {
+      const resp = new Response(null, { status: 200 });
+      Object.defineProperty(resp, 'type', { value: 'opaqueredirect' });
+      Object.defineProperty(resp, 'status', { value: 0 });
+      return resp;
+    });
+
+    const result = await checkForPwaUpdate({
+      _deps: {
+        serviceWorker: sw as unknown as ServiceWorkerContainer,
+        registration: reg as unknown as ServiceWorkerRegistration,
+        fetch: fetchMock as unknown as typeof fetch,
+        isOnline: () => true,
+        reload: vi.fn(),
+      },
+    });
+
+    expect(result.status).toBe('blocked-by-redirect');
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://example.com/vault-pocket/sw.js',
+      expect.objectContaining({ redirect: 'manual', credentials: 'include' }),
+    );
+    expect(reg.update).not.toHaveBeenCalled();
+    expect(getPwaState().blockedByRedirect).toBe(true);
+  });
+
+  it('reports an HTML sign-in page served as sw.js as blocked', async () => {
+    const reg = new MockRegistration();
+    const sw = new MockSwContainer(reg);
+    const fetchMock = vi.fn(
+      async () =>
+        new Response('<!doctype html><a href="/__cursor/sign-in">Open this app</a>', {
+          status: 200,
+          headers: { 'Content-Type': 'text/html; charset=utf-8' },
+        }),
+    );
+
+    const result = await checkForPwaUpdate({
+      _deps: {
+        serviceWorker: sw as unknown as ServiceWorkerContainer,
+        registration: reg as unknown as ServiceWorkerRegistration,
+        fetch: fetchMock as unknown as typeof fetch,
+        isOnline: () => true,
+        reload: vi.fn(),
+      },
+    });
+
+    expect(result.status).toBe('blocked-by-redirect');
+  });
+
+  it('returns an error instead of offline when sw.js fetch fails while online', async () => {
+    const reg = new MockRegistration();
+    const sw = new MockSwContainer(reg);
+    const fetchMock = vi.fn(async () => {
+      throw new TypeError('Failed to fetch');
+    });
+
+    const result = await checkForPwaUpdate({
+      _deps: {
+        serviceWorker: sw as unknown as ServiceWorkerContainer,
+        registration: reg as unknown as ServiceWorkerRegistration,
+        fetch: fetchMock as unknown as typeof fetch,
+        isOnline: () => true,
+        reload: vi.fn(),
+      },
+    });
+
+    expect(result.status).toBe('error');
+    if (result.status === 'error') {
+      expect(result.message).toContain('Failed to fetch');
+    }
+  });
 });
 
 describe('service worker registration recovery', () => {
@@ -365,6 +443,45 @@ describe('service worker registration recovery', () => {
 
     expect(result).toEqual({ status: 'up-to-date' });
     expect(getPwaState().registrationError).toBeNull();
+  });
+
+  it('classifies a redirected sw.js registration failure as blocked by a login gate', async () => {
+    let capturedOptions: Parameters<typeof registerSW>[0];
+    registerSWMock.mockImplementation((options) => {
+      capturedOptions = options;
+      return vi.fn(async () => undefined);
+    });
+
+    initPwaUpdater();
+    capturedOptions!.onRegisterError?.(
+      new TypeError(
+        "Failed to register a ServiceWorker for scope ('https://vault-pocket.apps.grok.bot/') with script ('https://vault-pocket.apps.grok.bot/sw.js'): The script resource is behind a redirect, which is disallowed.",
+      ),
+    );
+
+    expect(getPwaState().blockedByRedirect).toBe(true);
+    expect(getPwaState().registrationError).toContain('behind a redirect');
+
+    const sw = new MockSwContainer(undefined);
+    sw.register.mockRejectedValue(new TypeError('The script resource is behind a redirect, which is disallowed.'));
+
+    const result = await checkForPwaUpdate({
+      _deps: {
+        serviceWorker: sw as unknown as ServiceWorkerContainer,
+        baseUrl: '/',
+        fetch: vi.fn() as unknown as typeof fetch,
+        isOnline: () => true,
+        reload: vi.fn(),
+      },
+    });
+
+    expect(result).toEqual({ status: 'blocked-by-redirect', message: REDIRECT_BLOCKED_MESSAGE });
+    expect(getPwaState().blockedByRedirect).toBe(true);
+  });
+
+  it('does not flag non-redirect registration failures as gated', () => {
+    expect(isRedirectRegistrationError(new Error('script load failed'))).toBe(false);
+    expect(isRedirectRegistrationError(new TypeError('behind a redirect, which is disallowed'))).toBe(true);
   });
 
   it('reports unsupported only when the serviceWorker API itself is missing', async () => {

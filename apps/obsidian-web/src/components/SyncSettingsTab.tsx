@@ -16,17 +16,18 @@ import {
   checkForPwaUpdate,
   getAppVersionInfo,
   getPwaState,
+  REDIRECT_BLOCKED_MESSAGE,
   subscribePwaState,
   type PwaUpdateStage,
 } from '../lib/pwaUpdate';
 import { useVault } from '../hooks/useVault';
 
+export const GATED_HOME_SCREEN_HINT =
+  '홈 화면 아이콘은 Chrome 메뉴(⋮) → "홈 화면에 추가"로 만들 수 있습니다. 바로가기로 열리므로 실행할 때 인터넷 연결과 Cursor 로그인이 필요합니다. 이미 받아 둔 노트는 기기(IndexedDB)에 그대로 남습니다.';
+
 export const CURSOR_APPS_URL = 'https://cursor.com';
 export const STATIC_HOST_UNAVAILABLE_MESSAGE =
   '이 주소(GitHub Pages)에서는 Cursor ID 로그인이 동작하지 않습니다. Cursor Apps에 게시된 앱 주소로 열어야 자동 연결됩니다.';
-export const SECRET_MISSING_MESSAGE =
-  'Cursor ID 로그인은 확인됐지만 OBSIDIAN_VAULT_TOKEN 시크릿이 아직 없습니다. Apps > App Secrets에 등록하면 Vault가 자동 연결됩니다.';
-const APP_SECRETS_URL = 'https://cursor.com/dashboard/apps/security/secrets';
 export const UNAUTHORIZED_RELOAD_TOAST =
   '페이지를 새로고침하여 Cursor ID 로그인 화면으로 이동합니다.';
 
@@ -91,8 +92,6 @@ export const SyncSettingsTab: React.FC = () => {
         await syncNow(true);
       } else if (state === 'unauthorized') {
         triggerGateLoginReload(pushToast);
-      } else if (state === 'unconfigured') {
-        pushToast(SECRET_MISSING_MESSAGE, 'warning');
       } else {
         pushToast(STATIC_HOST_UNAVAILABLE_MESSAGE, 'warning');
       }
@@ -205,37 +204,6 @@ export const SyncSettingsTab: React.FC = () => {
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 연결 해제
-              </button>
-            </div>
-          </div>
-        ) : serverStatusState === 'unconfigured' ? (
-          <div className="mt-3 space-y-2.5 rounded-xl bg-amber-500/8 p-3 text-xs leading-relaxed text-[var(--ink)]">
-            <p>
-              현재 <strong>샘플 모드</strong>로 보고 있습니다.
-            </p>
-            <p className="text-[var(--muted)]">{SECRET_MISSING_MESSAGE}</p>
-            <div className="flex flex-wrap items-center gap-2 pt-0.5">
-              <a
-                href={APP_SECRETS_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent)] px-3.5 py-2 text-xs font-semibold text-white hover:opacity-95"
-              >
-                Apps &gt; App Secrets 열기
-                <ExternalLink className="h-3.5 w-3.5" />
-              </a>
-              <button
-                type="button"
-                disabled={checkingServer || !isOnline}
-                onClick={() => void handleCheckServerConnection()}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-xs font-medium text-[var(--ink)] hover:border-[var(--accent)] disabled:opacity-40"
-              >
-                {checkingServer ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <RefreshCw className="h-3.5 w-3.5" />
-                )}
-                연결 상태 다시 확인
               </button>
             </div>
           </div>
@@ -508,7 +476,11 @@ export const SyncSettingsTab: React.FC = () => {
               앱을 지우지 않아도 자동으로 새 버전을 받아옵니다. 바로 적용하려면 아래 버튼을 누르세요. (오프라인 저장 노트는 유지됩니다)
             </p>
           </div>
-          {pwaState.registrationError ? (
+          {pwaState.blockedByRedirect ? (
+            <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/12 px-2.5 py-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+              온라인 전용 (로그인 게이트)
+            </span>
+          ) : pwaState.registrationError ? (
             <span className="inline-flex items-center gap-1 rounded-full bg-red-500/12 px-2.5 py-1 text-[11px] font-semibold text-red-700 dark:text-red-300">
               서비스 워커 등록 실패
             </span>
@@ -528,7 +500,17 @@ export const SyncSettingsTab: React.FC = () => {
           <span className="font-mono font-semibold text-[var(--ink)]">{appVersion.display}</span>
         </div>
 
-        {pwaState.registrationError ? (
+        {pwaState.blockedByRedirect ? (
+          <div className="space-y-1.5 rounded-xl bg-amber-500/8 px-3 py-2 text-xs leading-relaxed text-amber-800 dark:text-amber-200">
+            <p>{REDIRECT_BLOCKED_MESSAGE}</p>
+            <p className="text-[var(--muted)]">{GATED_HOME_SCREEN_HINT}</p>
+            {pwaState.registrationError && (
+              <p className="break-all font-mono text-[10px] text-[var(--muted)]">
+                {pwaState.registrationError}
+              </p>
+            )}
+          </div>
+        ) : pwaState.registrationError ? (
           <p className="rounded-xl bg-red-500/8 px-3 py-2 text-xs leading-relaxed text-red-700 dark:text-red-300">
             서비스 워커 등록 실패: {pwaState.registrationError}
             <span className="mt-0.5 block text-[var(--muted)]">
@@ -545,6 +527,11 @@ export const SyncSettingsTab: React.FC = () => {
             disabled={updateStage !== null}
             onClick={async () => {
               setUpdateFeedback(null);
+              if (pwaState.blockedByRedirect) {
+                setUpdateStage('activating');
+                window.location.reload();
+                return;
+              }
               setUpdateStage('checking');
               try {
                 const res = await checkForPwaUpdate({
@@ -567,6 +554,8 @@ export const SyncSettingsTab: React.FC = () => {
                     text: '오프라인 상태라 업데이트를 확인할 수 없습니다.',
                   });
                   pushToast('오프라인 상태라 업데이트를 확인할 수 없습니다.', 'warning');
+                } else if (res.status === 'blocked-by-redirect') {
+                  setUpdateFeedback({ tone: 'warning', text: res.message });
                 } else if (res.status === 'unsupported') {
                   setUpdateFeedback({
                     tone: 'info',
@@ -596,7 +585,9 @@ export const SyncSettingsTab: React.FC = () => {
                 ? '새 버전 다운로드 중...'
                 : updateStage === 'activating'
                   ? '새 버전 적용 중...'
-                  : '지금 업데이트 확인 및 새로고침'}
+                  : pwaState.blockedByRedirect
+                    ? '새로고침해서 최신 버전 받기'
+                    : '지금 업데이트 확인 및 새로고침'}
           </button>
         </div>
 
